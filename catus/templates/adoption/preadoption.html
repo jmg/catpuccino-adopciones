@@ -2,7 +2,7 @@
 {% load forms_builder_tags %}
 {% load bootstrap4 %}
 
-{% block title %}{% if is_post %}Formulario enviado{% elif animal and form_type == "preadoption" %}Formulario para adoptar a {{animal.nombre}}{% else %}{{form.title|default:"Formulario"|lower|capfirst}}{% endif %} | Catpuccino Adopciones{% endblock %}
+{% block title %}{% if elegido_no_disponible %}Ya no está en adopción{% elif is_post %}Formulario enviado{% elif animal and form_type == "preadoption" %}Formulario para adoptar a {{animal.nombre}}{% else %}{{form.title|default:"Formulario"|lower|capfirst}}{% endif %} | Catpuccino Adopciones{% endblock %}
 
 {% block css %}
 {{ block.super }}
@@ -531,6 +531,61 @@
   <div class="row">
     <div class="col-lg-8 col-md-10 mx-auto preadoption-container">
 
+        {% comment %}
+        Las cookies y el botón "Aceptar" van acá arriba, sin jQuery ni index.js: el botón se ve
+        mucho antes de que carguen. setCookie/getCookie estaban solo en index.js, lo último de
+        la página: con mala señal, tocar "Aceptar" antes de que llegara cortaba la función por
+        la mitad y el formulario no aparecía.
+        {% endcomment %}
+        <script>
+        function leerCookie(nombre) {
+            try {
+                var partes = ("; " + document.cookie).split("; " + nombre + "=");
+                return partes.length > 1 ? partes[1].split(";")[0] : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function guardarCookie(nombre, valor) {
+            try {
+                document.cookie = nombre + "=" + valor + "; path=/";
+            } catch (e) {}
+        }
+
+        // en esta página, aunque el navegador no guarde cookies
+        var requisitosAceptados = false;
+
+        // Aceptar los requisitos lleva al principio del formulario. Antes los requisitos se
+        // plegaban con una animación y la pantalla quedaba donde estaba: en la mitad del
+        // formulario, salteándose el nombre, el celular y el mail.
+        function aceptarRequisitos() {
+
+            requisitosAceptados = true;
+            guardarCookie("{{hidden_terms_cookie}}", "1");
+            guardarCookie("{{accepted_terms_cookie}}", "1");
+
+            if (window.jQuery && typeof showForm === "function") {
+                pasoDelFormulario("requisitos");
+                hideTerms(true);
+                showForm();
+            } else {
+                // todavía no cargó el JS de la página: alcanza con las clases que usa
+                // requisitosAlCargar(), y al cargar sigue desde acá
+                var clases = document.documentElement.classList;
+                clases.remove("requisitos-pendientes");
+                clases.add("requisitos-aceptados");
+                clases.add("requisitos-ocultos");
+            }
+
+            var titulo = document.getElementById("titulo-formulario");
+            if (titulo) {
+                titulo.scrollIntoView({block: "start", behavior: "instant"});
+                titulo.focus({preventScroll: true});
+            }
+        }
+        </script>
+
         {% if not is_post %}
 
             {% comment %}
@@ -541,9 +596,8 @@
             {% endcomment %}
             <script>
             (function requisitosAlCargar() {
-                var cookies = "; " + document.cookie + ";";
-                var aceptados = cookies.indexOf("; {{accepted_terms_cookie}}=1;") !== -1;
-                var ocultos = cookies.indexOf("; {{hidden_terms_cookie}}=1;") !== -1;
+                var aceptados = leerCookie("{{accepted_terms_cookie}}") === "1";
+                var ocultos = leerCookie("{{hidden_terms_cookie}}") === "1";
                 var html = document.documentElement;
                 html.classList.add(aceptados ? "requisitos-aceptados" : "requisitos-pendientes");
                 if (aceptados && ocultos) {
@@ -723,6 +777,21 @@
                 <h1 class="envio-titulo">No pudimos recibir tu formulario</h1>
                 <p>Si creés que se trata de un error, escribinos a <a href="mailto:catpuccino.ok@gmail.com">catpuccino.ok@gmail.com</a>.</p>
             </div>
+            {% elif elegido_no_disponible %}
+
+            {% comment %}
+            El animal salió de adopción mientras completaba el formulario. El navegador lo
+            pregunta antes de enviar (seguirSiEstaDisponible); acá llega quien lo mandó justo en
+            ese momento o con una página abierta de antes.
+            {% endcomment %}
+            <div id="response-text-no-disponible" class="envio envio-error" role="alert">
+                <span class="envio-icono"><i class="fa fa-paw" aria-hidden="true"></i></span>
+                <h1 class="envio-titulo">{% if elegido_nombre %}<b>{{elegido_nombre}}</b>{% else %}El {{animal_type}} que elegiste{% endif %} ya no está en adopción</h1>
+                <p>Lo reservaron o encontró familia mientras completabas el formulario, así que esta vez no pudimos recibirlo. No hiciste nada mal.</p>
+                <p>Podés postularte a otro {{animal_type}}: tus respuestas quedaron guardadas en este navegador y solo hay que adjuntar las fotos otra vez.</p>
+                <a class="btn btn-primary" href="{{url_formulario}}">Elegir otro {{animal_type}}</a>
+                <p class="envio-nota mt-3"><a href="/">Ver los que buscan familia</a></p>
+            </div>
             {% else %}
 
             <div id="response-text-error" class="envio envio-error" role="alert">
@@ -738,8 +807,8 @@
             {% endif %}
         {% endif %}
 
-        {# formulario enviado: el botón para seguir está en el mensaje #}
-        {% if not is_post or not success %}
+        {# formulario enviado, o el animal ya no está: el botón para seguir está en el mensaje #}
+        {% if not is_post or not success and not elegido_no_disponible %}
         <div class="section-divider"></div>
         <div class="text-center mb-4">
             {% if is_post and bloqueado %}
@@ -854,12 +923,16 @@
 
         {% endif %}
 
-        if (getCookie("{{hidden_terms_cookie}}") === "1" && getCookie("{{accepted_terms_cookie}}") === "1") {
+        if (requisitosAceptados || (leerCookie("{{hidden_terms_cookie}}") === "1" && leerCookie("{{accepted_terms_cookie}}") === "1")) {
             hideTerms(true);
         }
 
         // el embudo: abrió el formulario y, con la primera respuesta, empezó a contestar
         pasoDelFormulario("abrio");
+        if (requisitosAceptados) {
+            // los aceptó antes de que cargara esto (si no, ya se contó: va una vez por pestaña)
+            pasoDelFormulario("requisitos");
+        }
         // (solo lo que hace una persona: initQuestions() dispara "change" al cargar)
         $("#adoption-form").on("input.embudo change.embudo", function(evento) {
             if (evento.originalEvent && evento.originalEvent.isTrusted) {
@@ -868,7 +941,7 @@
             }
         });
 
-        if (getCookie("{{accepted_terms_cookie}}") !== "1") {
+        if (!requisitosAceptados && leerCookie("{{accepted_terms_cookie}}") !== "1") {
             hideForm();
         }
 
@@ -886,7 +959,8 @@
     function animateCats() {
 
         var catCounter = 1;
-        setInterval(function() {
+        clearInterval(gatitos);
+        gatitos = setInterval(function() {
 
             if (catCounter >= 8) {
                 $(".cat-icon").hide();
@@ -1067,21 +1141,7 @@
 
     // ---- Requisitos y formulario ------------------------------------------------------
 
-    // Aceptar los requisitos lleva al principio del formulario. Antes los requisitos se
-    // plegaban con una animación y la pantalla quedaba donde estaba: en la mitad del
-    // formulario, salteándose el nombre, el celular y el mail.
-    function aceptarRequisitos() {
-
-        pasoDelFormulario("requisitos");
-        hideTerms(true);
-        showForm();
-
-        var titulo = document.getElementById("titulo-formulario");
-        if (titulo) {
-            titulo.scrollIntoView({block: "start", behavior: "instant"});
-            titulo.focus({preventScroll: true});
-        }
-    }
+    // aceptarRequisitos() está al principio del contenido: anda desde antes que esto cargue
 
     function showForm() {
         $("#adoption-form-container").show();
@@ -1598,15 +1658,15 @@
             $("#show-terms-button").slideDown("slow");
         }
 
-        setCookie("{{hidden_terms_cookie}}", "1");
-        setCookie("{{accepted_terms_cookie}}", "1");
+        guardarCookie("{{hidden_terms_cookie}}", "1");
+        guardarCookie("{{accepted_terms_cookie}}", "1");
     }
 
     function showTerms() {
 
         $("#terms-and-conditions").slideDown("slow");
         $("#show-terms-button").slideUp("slow");
-        setCookie("{{hidden_terms_cookie}}", "0");
+        guardarCookie("{{hidden_terms_cookie}}", "0");
     }
 
     {# El por qué está en views/adoption.py (MENSAJE_NOMBRE). Este script sale también en la página de formulario frenado, que no tiene que nombrar a nadie. #}
@@ -1657,19 +1717,106 @@
             return false;
         }
 
-        pasoDelFormulario("intento");
         showLoader();
-        return true;
+
+        // Sigue en seguirSiEstaDisponible(), que lo envía: antes de subir las fotos, que con
+        // mala señal son varios minutos, se pregunta si el animal sigue en adopción.
+        seguirSiEstaDisponible(form);
+        return false;
     }
+
+    function enviarFormulario(form) {
+        pasoDelFormulario("intento");
+        // el submit() del navegador, no el de onsubmit: ya se controló todo
+        HTMLFormElement.prototype.submit.call(form);
+    }
+
+    function selectDelAnimal() {
+        return document.getElementById("id_perro_a_adoptar") || document.getElementById("id_gatito");
+    }
+
+    // Entre que alguien abre el formulario y lo manda, el animal se puede reservar. Solo frena
+    // con un "no" del servidor: si no contesta o contesta cualquier cosa, se envía igual.
+    function seguirSiEstaDisponible(form) {
+
+        var select = {% if form_type == "preadoption" %}selectDelAnimal(){% else %}null{% endif %};
+
+        // (el "0" es la opción "otro animal": no es ninguno, no hay qué preguntar)
+        if (!select || !(Number(select.value) > 0)) {
+            enviarFormulario(form);
+            return;
+        }
+
+        $.ajax({
+            url: "/pre-adopcion/disponible/",
+            data: {id: select.value},
+            dataType: "json",
+            timeout: 4000
+        }).done(function(respuesta) {
+            if (respuesta && respuesta.disponible === false) {
+                avisarQueYaNoEsta(select, respuesta.nombre);
+            } else {
+                enviarFormulario(form);
+            }
+        }).fail(function() {
+            enviarFormulario(form);
+        });
+    }
+
+    // Las respuestas y las fotos siguen en la página: con elegir otro animal alcanza.
+    function avisarQueYaNoEsta(select, nombre) {
+
+        hideLoader();
+
+        var elegido = select.options[select.selectedIndex];
+        nombre = nombre || (elegido && elegido.text) || "{% if animal_type == 'perro' %}El perro{% else %}El gato{% endif %} que elegiste";
+        if (elegido) {
+            select.removeChild(elegido);
+        }
+        select.value = "";
+        sacarFotosDelAnimal();
+        mostrarQuienPublico(select);
+
+        marcarError(select, nombre + " ya no está en adopción: lo reservaron o encontró familia mientras completabas el formulario. Si querés, elegí otro {{animal_type}} y envialo: tus respuestas y tus fotos siguen acá.");
+        avisarFaltantes(false);
+        enfocarCampo(select);
+    }
+
+    var textoDelBoton = null;
+    var gatitos = null;
 
     function showLoader(button) {
 
-        $("#send-form-button").text("Enviando los datos...");
-        $("#send-form-button").attr("disabled", "disabled");
+        var boton = $("#send-form-button");
+        if (textoDelBoton === null) {
+            textoDelBoton = boton.html();
+        }
+        boton.text("Enviando los datos...");
+        boton.attr("disabled", "disabled");
         $("#wait-message").show();
         $("#btn-volver").hide();
         animateCats();
     }
+
+    function hideLoader() {
+
+        if (textoDelBoton !== null) {
+            $("#send-form-button").html(textoDelBoton);
+        }
+        $("#send-form-button").removeAttr("disabled");
+        $("#wait-message").hide();
+        $("#btn-volver").show();
+        clearInterval(gatitos);
+        $(".cat-icon").hide();
+    }
+
+    // Quien vuelve atrás después de un error encontraba la página como la dejó: el botón
+    // apagado en "Enviando los datos...", sin forma de mandarlo de nuevo.
+    window.addEventListener("pageshow", function(evento) {
+        if (evento.persisted) {
+            hideLoader();
+        }
+    });
 </script>
 
 <script src="/static/slider/js/lightslider.min.js"></script>

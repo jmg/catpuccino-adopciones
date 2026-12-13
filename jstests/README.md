@@ -198,3 +198,33 @@ Además del recorte, acá se prueba el JS de la portada (`catus/static/js/index.
   JS de antes (medir una sola vez, al cargar) fallan los 6 tests de tarjetas que aparecen
   después, en los dos perfiles: la 17 arranca oculta también en la compu, donde el CSS
   oculta recién de la 16 en adelante.
+
+## El formulario de pre-adopción
+
+`formulario.spec.js` prueba `catus/templates/adoption/preadoption.html` en la página que sirve
+Django, no en un harness: casi todo su JS depende de lo que arma el template (los animales, el
+tipo de formulario, las cookies). Cubre "Aceptar" con `index.js` o jQuery sin bajar, y lo que
+pasa al tocar "Enviar" cuando el animal ya no está en adopción. Con el template de antes fallan
+6 de los 16 tests.
+
+Necesita un Django con una base vacía, en modo de prueba (SQLite) y **sin mandar mails**:
+
+```bash
+export ENV=TEST
+python manage.py migrate -v0
+python manage.py shell < jstests/formulario-datos.py   # el formulario de perros, Ruffino y Toby
+python manage.py runserver 8099                        # con EMAIL_BACKEND "dummy" en settings_local.py
+```
+
+Y en otra terminal:
+
+```bash
+cd jstests
+npx playwright install chromium webkit   # una sola vez
+npm run test:formulario                  # DJANGO_URL=... si no está en 127.0.0.1:8099
+```
+
+`formulario-server.js` va adelante de Django: sirve `/static/` del disco y pasa el resto. El
+perfil `iphone` es WebKit de verdad, porque el navegador de Instagram, de donde llega la
+mayoría, es ese motor. En Ubuntu 26.04 el WebKit de la versión fijada no arranca (le faltan
+librerías del sistema): anda el de `npm i --no-save @playwright/test@1.65.0`.

@@ -54,6 +54,8 @@ against copied HTML harnesses in `jstests/fixtures/`: the crop selector, the sav
 homepage carousels and sort (`portada.spec.js`), the zone suggestions (`buscador.spec.js`),
 the search and filters (`filtros.spec.js`) and "Mostrar más" (`mostrar-mas.spec.js`). If
 `card.html` or `home/index.html` change their ids, classes or `data-*`, update the harnesses.
+`formulario.spec.js` is apart (`npm run test:formulario`): it runs the pre-adoption page as a
+test Django serves it, in WebKit and Chromium.
 
 `./dev_tools.sh <shell|migrate|makemigrations|createsuperuser|collectstatic|test|check|clean|requirements|backup|reset_db>`
 wraps the same commands behind the author's venv. `./start.sh [port]` and `./run_dev.sh`
@@ -201,6 +203,15 @@ has the candidate's address as Reply-To and the WhatsApp/call buttons of `servic
 (most rescuers work from the mail). The animal of `?id=` must be approved; one no longer in
 adoption gets a notice at the top (`adoption/no_disponible.html`) instead of being found out
 after 40 questions, and a dog's id on the cats' form redirects to the dogs' one.
+
+**The animal can be reserved while someone fills in the form**, and `signals.py` drops it from
+the dropdown's choices at once, so that form no longer validates. It is said twice, on purpose:
+on "Enviar" the page asks `/pre-adopcion/disponible/?id=` before uploading anything and, on a
+no, keeps the answers and photos and asks for another animal (only an explicit `disponible:
+false` stops it: an error or 4 s without an answer sends the form anyway); and if the POST
+still arrives, `_elegido_que_ya_no_esta` answers that the animal is gone, with a link to choose
+another. It used to say "Faltó completar algo, envialo de nuevo": on 2026-12-13 over 40 people
+got that for one dog, and some uploaded their photos again for nothing.
 
 **The form's funnel** (`services/embudo.py`, `PasoFormulario`, `/tools/embudo/`): daily
 counters per species and step, no cookies and nothing about anyone. The browser sends
@@ -583,7 +594,9 @@ Things an accessibility audit measured and that are easy to undo by accident:
 
 The public form (`adoption/preadoption.html`) has three behaviours of its own. Accepting the
 requirements jumps to the top of the form (`aceptarRequisitos`): they used to fold away with
-an animation and leave the person in the middle of it. Sending with unanswered questions
+an animation and leave the person in the middle of it. That function and its cookies are an
+inline script before the content, and use nothing from jQuery or `index.js`: the button is on
+screen long before those load, and on a slow connection tapping it used to do nothing. Sending with unanswered questions
 marks each one with what is missing and shows a bar fixed at the bottom ("Te faltan N
 respuestas" and a button that walks through them), instead of a toast naming only the first;
 the native bubble is suppressed in the `invalid` handler. And a small inline script
@@ -622,9 +635,10 @@ Anything that changes state for the team is a POST with the CSRF token, never a 
 is fired by mail previews, link scanners and browser prefetch without anyone clicking.
 Approving (`/animal/aprobar/`) was a GET link in the team's mail until 2026-11.
 
-Four endpoints are deliberately open and must stay that way: `/contrato/<hash>/`, where the
+Five endpoints are deliberately open and must stay that way: `/contrato/<hash>/`, where the
 adopter fills in their half without an account, `/animal/photos/`, used by the public
-pre-adoption form (it only serves approved animals), `/postularme/<token>/`, where
+pre-adoption form (it only serves approved animals), `/pre-adopcion/disponible/`, which that
+form asks before sending (read only; it never names an unapproved animal), `/postularme/<token>/`, where
 someone who already sent a form applies for another animal (the signed token is the
 permission; the page must never show the form's answers or contact details), and
 `/sigue-en-adopcion/<token>/`, the buttons of the expiry mail (signed token; GET only shows,

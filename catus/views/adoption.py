@@ -10,6 +10,7 @@ from forms_builder.forms.forms import FormForForm
 from forms_builder.forms.models import Form, FieldEntry
 
 from catus.models import Animal, CatusUser, EstadoFormulario
+from catus.signals import ANIMAL_FIELD_LABELS
 from catus.utils import send_html_email
 from catus.services.adoption import AdoptionService
 from catus.services.buenadoptante import CALIFICACIONES, BuenAdoptanteService
@@ -20,7 +21,10 @@ from catus.views.contrato import mail_del_adoptante
 
 from django.template import Context
 from django.conf import settings
+from django.http import HttpResponseNotAllowed, JsonResponse
 from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from catus.views.home import BaseView
 
 # Anyone can post these forms, without an account or a captcha. The heaviest asks
@@ -57,6 +61,41 @@ class ListView(BaseView):
         context["perros_en_adopcion"] = bool([animal for animal in context["animals"] if animal.tipo == "P"])
 
         return BaseView.render_to_response(self, context)
+
+
+def _id_de_animal(texto):
+    """El id que mandó el navegador, o None si no es uno ("0" es la opción "otro")."""
+
+    try:
+        return int(texto) or None
+    except (TypeError, ValueError):
+        return None
+
+
+@method_decorator(never_cache, name="dispatch")
+class AnimalDisponibleView(BaseView):
+    """Si un animal sigue en adopción. Lo pregunta preadoption.html al tocar "Enviar", antes
+    de subir las fotos: entre que alguien abre el formulario y lo manda pasan varios minutos,
+    y en ese rato el animal se puede reservar.
+
+    Es abierta como el formulario. Solo lee, y no nombra a un animal sin aprobar: los ids son
+    correlativos. JsonResponse y no json_response(): el nombre lo escribe el rescatista, y
+    json_response() contesta text/html."""
+
+    url = r"^pre-adopcion/disponible/$"
+
+    def get(self, *args, **kwargs):
+
+        animal_id = _id_de_animal(self.request.GET.get("id"))
+        animal = Animal.objects.filter(id=animal_id, aprobado=True).first() if animal_id else None
+        disponible = animal is not None and animal.estado == "D"
+        return JsonResponse({
+            "disponible": disponible,
+            "nombre": animal.nombre if animal is not None and not disponible else None,
+        })
+
+    def post(self, *args, **kwargs):
+        return HttpResponseNotAllowed(["GET"])
 
 
 class PreAdoptionView(BaseView):
@@ -197,6 +236,42 @@ class PreAdoptionView(BaseView):
                 return clave
         return None
 
+    def _elegido_que_ya_no_esta(self, form_for_form):
+        """Si el envío se rechaza porque el animal elegido ya no está en adopción, el contexto
+        para decirlo; si no, None.
+
+        Las opciones del desplegable se reescriben apenas cambia el estado de un animal
+        (signals.py), así que quien ya tenía el formulario abierto manda uno que dejó de ser
+        válido. El 13/12/2026 Ruffino pasó a reservado con cientos de formularios abiertos y
+        más de 40 personas leyeron "Faltó completar algo, envialo de nuevo": volvían a subir
+        las fotos para que se rechazara otra vez."""
+
+        if self.form_type != "preadoption":
+            return None
+
+        tipo = "P" if self.animal_type == "perro" else "G"
+        clave = next((clave for clave, campo in form_for_form.fields.items()
+                      if campo.label == ANIMAL_FIELD_LABELS[tipo]), None)
+        if clave is None or clave not in form_for_form.errors:
+            return None
+
+        animal_id = _id_de_animal(form_for_form.data.get(clave))
+        if animal_id is None:
+            return None
+
+        animal = Animal.objects.filter(id=animal_id, aprobado=True).first()
+        if animal is not None and animal.estado == "D" and animal.tipo == tipo:
+            #sigue en adopción: lo que está desactualizado es el desplegable, no el animal
+            return None
+
+        return {
+            "elegido_no_disponible": True,
+            #sin nombre si lo borraron o no está aprobado: no se nombra a uno sin aprobar
+            "elegido_nombre": animal.nombre if animal is not None else None,
+            "animal_type": self.animal_type,
+            "url_formulario": "/pre-adopcion/perros/" if tipo == "P" else "/pre-adopcion/",
+        }
+
     def _rejected(self):
         """Why this post is not even read, or None. The size comes first, so that a
         file that is too big does not use up the visitor's attempts."""
@@ -247,6 +322,7 @@ class PreAdoptionView(BaseView):
         if form_for_form.errors:
             response_context["errors"] = form_for_form.errors
             response_context["success"] = False
+            response_context.update(self._elegido_que_ya_no_esta(form_for_form) or {})
             return self._post_response(response_context)
 
         #lo mismo que controla el navegador; esto es para quien llega sin ese JS
