@@ -3,13 +3,13 @@ const {defineConfig, devices} = require("@playwright/test");
 const PORT = Number(process.env.PORT) || 4183;
 
 /*
- * formulario.spec.js, aparte de los demás porque necesita un Django andando (README.md, "El
+ * Los formulario*.spec.js, aparte de los demás porque necesitan un Django andando (README.md, "El
  * formulario de pre-adopción"). iphone es WebKit y no Chromium con pantalla de iPhone: la
  * mayoría llega desde el navegador de Instagram, que en iOS es ese motor.
  */
 module.exports = defineConfig({
     testDir: __dirname,
-    testMatch: "formulario.spec.js",
+    testMatch: "formulario*.spec.js",
     workers: 2,
     forbidOnly: !!process.env.CI,
     reporter: [["list"]],

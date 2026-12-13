@@ -1703,6 +1703,20 @@
         }
         {% endif %}
 
+        showLoader();
+
+        // Las fotos se achican apenas se eligen (achicar-fotos.js); si todavía queda alguna, se
+        // la espera un rato. Sin ese archivo, o si no llega, salen las originales.
+        if (window.AchicarFotos) {
+            AchicarFotos.listas(function() { seguirConLasFotosListas(form); }, 15000);
+        } else {
+            seguirConLasFotosListas(form);
+        }
+        return false;
+    }
+
+    function seguirConLasFotosListas(form) {
+
         var total = 0;
         $(form).find("input[type=file]").each(function() {
             $.each(this.files, function(i, file) { total += file.size; });
@@ -1713,16 +1727,14 @@
         // sintaxis tira abajo todo este script, incluido el borrado de las respuestas
         // guardadas en "formulario enviado".
         if (total > {{ form_max_bytes|default:"Infinity" }}) {
+            hideLoader();
             alert("Los archivos adjuntos pesan demasiado: el máximo es de {{form_max_mb}} MB en total. Probá con menos fotos o con fotos más livianas.");
-            return false;
+            return;
         }
-
-        showLoader();
 
         // Sigue en seguirSiEstaDisponible(), que lo envía: antes de subir las fotos, que con
         // mala señal son varios minutos, se pregunta si el animal sigue en adopción.
         seguirSiEstaDisponible(form);
-        return false;
     }
 
     function enviarFormulario(form) {
@@ -1819,6 +1831,14 @@
     });
 </script>
 
+{% if not is_post %}
+<script src="/static/js/achicar-fotos.js?v=1"></script>
+<script>
+    if (window.AchicarFotos) {
+        AchicarFotos.vigilar(document.getElementById("adoption-form"));
+    }
+</script>
+{% endif %}
 <script src="/static/slider/js/lightslider.min.js"></script>
 <link type="text/css" rel="stylesheet" href="/static/slider/css/lightslider.min.css" />
 {% endblock %}

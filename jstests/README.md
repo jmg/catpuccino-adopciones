@@ -207,6 +207,19 @@ tipo de formulario, las cookies). Cubre "Aceptar" con `index.js` o jQuery sin ba
 pasa al tocar "Enviar" cuando el animal ya no está en adopción. Con el template de antes fallan
 6 de los 16 tests.
 
+`formulario-fotos.spec.js` prueba, en la misma página, que las fotos se achican en el celular
+(`catus/static/js/achicar-fotos.js`). Comprobado sacando cada protección:
+
+| Se saca esto | Lo detecta |
+|---|---|
+| el control de que el navegador endereza las fotos (EXIF) | "en un navegador que no endereza…" |
+| el control de foto vacía o de un solo color | "si el navegador no dibuja nada…" y "…la deja toda negra…" |
+| el control de que el input sigue teniendo la misma foto | "si cambia la foto mientras se achica…" |
+| el ahorro mínimo | "si no se ahorra nada…" |
+
+La foto de prueba es de 2800×2100 y no de 12 Mpx: con un canvas más grande, el WebKit de
+Playwright devuelve una foto negra sin avisar.
+
 Necesita un Django con una base vacía, en modo de prueba (SQLite) y **sin mandar mails**:
 
 ```bash

@@ -16,8 +16,8 @@ const PORT = Number(process.env.PORT) || 4173;
 module.exports = defineConfig({
     testDir: __dirname,
     testMatch: "**/*.spec.js",
-    // necesita un Django andando y tiene su propia config (README.md)
-    testIgnore: "formulario.spec.js",
+    // necesitan un Django andando y tienen su propia config (README.md)
+    testIgnore: "**/formulario*.spec.js",
     fullyParallel: true,
     forbidOnly: !!process.env.CI,
     retries: 0,

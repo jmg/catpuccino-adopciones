@@ -11,7 +11,10 @@ Corre con ENV=TEST:
     ENV=TEST python manage.py test catus.tests.test_elegido_no_disponible
 """
 import json
+import os
+import re
 
+from django.conf import settings
 from django.core import mail
 from django.test import TestCase, override_settings
 
@@ -218,4 +221,16 @@ class PaginaDelFormularioTest(TestCase):
     def test_pregunta_antes_de_enviar(self):
         pagina = self.client.get(PERROS).content.decode()
         self.assertIn('url: "/pre-adopcion/disponible/"', pagina)
-        self.assertIn("seguirSiEstaDisponible(form);\n        return false;", pagina)
+        #prepareSubmit y lo que sigue nunca dejan salir el envío por su cuenta: termina en la
+        #pregunta (el orden, en un navegador de verdad, lo prueba jstests/formulario.spec.js)
+        antes_de_preguntar = pagina[pagina.index("function prepareSubmit("):pagina.index("function enviarFormulario(")]
+        self.assertIn("seguirSiEstaDisponible(form);", antes_de_preguntar)
+        self.assertNotIn("return true", antes_de_preguntar)
+        self.assertNotIn("enviarFormulario(", antes_de_preguntar)
+
+    def test_achica_las_fotos_en_el_celular(self):
+        pagina = self.client.get(PERROS).content.decode()
+        archivo = re.search(r'src="/static/js/(achicar-fotos\.js)\?v=\d+"', pagina)
+        self.assertIsNotNone(archivo)
+        self.assertTrue(os.path.exists(os.path.join(settings.BASE_DIR, "catus", "static", "js", archivo.group(1))))
+        self.assertIn('AchicarFotos.vigilar(document.getElementById("adoption-form"))', pagina)

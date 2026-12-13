@@ -54,8 +54,8 @@ against copied HTML harnesses in `jstests/fixtures/`: the crop selector, the sav
 homepage carousels and sort (`portada.spec.js`), the zone suggestions (`buscador.spec.js`),
 the search and filters (`filtros.spec.js`) and "Mostrar más" (`mostrar-mas.spec.js`). If
 `card.html` or `home/index.html` change their ids, classes or `data-*`, update the harnesses.
-`formulario.spec.js` is apart (`npm run test:formulario`): it runs the pre-adoption page as a
-test Django serves it, in WebKit and Chromium.
+`formulario.spec.js` and `formulario-fotos.spec.js` are apart (`npm run test:formulario`): they
+run the pre-adoption page as a test Django serves it, in WebKit and Chromium.
 
 `./dev_tools.sh <shell|migrate|makemigrations|createsuperuser|collectstatic|test|check|clean|requirements|backup|reset_db>`
 wraps the same commands behind the author's venv. `./start.sh [port]` and `./run_dev.sh`
@@ -192,6 +192,17 @@ the POST, which read them four or five times, don't query once per question (the
 ~200 `forms_field` queries per page). Change an answer on those same objects (as
 `set_animal_name_otro` does), or later reads in that request see the old value.
 `tests/test_consultas_formulario.py` checks the query count doesn't grow with the questions.
+
+**The photos are shrunk on the phone first** (`static/js/achicar-fotos.js`), as they are
+chosen: JPEGs only, to the server's own 1920 px and quality, one at a time, and "Enviar" waits
+up to 15 s for one in progress. Half the forms weighed over 3.3 MB, and on a slow connection
+that meant minutes or an upload cut halfway. It must never be what stops a form: an old
+browser, a photo that does not open, one over 25 Mpx, no real saving or the file not loading
+all send the original. Two checks guard what the rescuer sees: it does nothing unless the
+browser applies the EXIF rotation by itself (the shrunk copy has no EXIF, so the server could
+not fix it), and it drops a result that came out blank, which is what a canvas gives, without
+an error, on a phone out of memory. Bump its `?v=` when it changes. The server does not trust
+any of this:
 
 Before anything is stored, `shrink_uploads` re-encodes the photos — only the form's own FILE
 fields (by slug), the rest of the POST is not opened — and refuses one that *declares* too many
