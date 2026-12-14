@@ -249,29 +249,29 @@ class FiltrosTest(ConEquipo):
 
     def test_el_buscador(self):
 
-        hocicos = make_user("hocicos@catpuccino.test", instagram="hocicosbuscan")
-        ruffino = make_animal("Ruffino", tipo="P", zona="Villa Crespo", cargado_por=hocicos)
-        make_animal("Mora", zona="Palermo", cargado_por=hocicos)
+        rescatista = make_user("rescates@catpuccino.test", instagram="rescates_ejemplo")
+        ruffino = make_animal("Ruffino", tipo="P", zona="Villa Crespo", cargado_por=rescatista)
+        make_animal("Mora", zona="Palermo", cargado_por=rescatista)
         make_animal("Toby", zona="Villa Luro")
 
         for buscar, nombres in (("ruff", ["Ruffino"]), ("villa", ["Ruffino", "Toby"]), ("villa crespo", ["Ruffino"]),
-                                ("@hocicosbuscan", ["Mora", "Ruffino"]), ("hocicos@", ["Mora", "Ruffino"]),
-                                ("hocicos palermo", ["Mora"]), (str(ruffino.id), ["Ruffino"]), ("#{}".format(ruffino.id), ["Ruffino"]),
+                                ("@rescates_ejemplo", ["Mora", "Ruffino"]), ("rescates@", ["Mora", "Ruffino"]),
+                                ("rescates palermo", ["Mora"]), (str(ruffino.id), ["Ruffino"]), ("#{}".format(ruffino.id), ["Ruffino"]),
                                 ("  ", ["Mora", "Ruffino", "Toby"]), ("%", []), ("9" * 70, [])):
             with self.subTest(buscar=buscar):
                 self.assertEqual(self.nombres(q=buscar), nombres)
 
     def test_solo_los_de_un_rescatista(self):
 
-        hocicos = make_user("hocicos@catpuccino.test", instagram="hocicosbuscan")
-        make_animal("Ruffino", cargado_por=hocicos)
+        rescatista = make_user("rescates@catpuccino.test", instagram="rescates_ejemplo")
+        make_animal("Ruffino", cargado_por=rescatista)
         make_animal("Toby", cargado_por=make_user("otra@catpuccino.test"))
 
-        respuesta = self.client.get(PANEL, {"r": hocicos.id})
+        respuesta = self.client.get(PANEL, {"r": rescatista.id})
 
         self.assertEqual([a.nombre for a in respuesta.context["pagina"]], ["Ruffino"])
-        self.assertContains(respuesta, "De @hocicosbuscan")
-        self.assertContains(self.client.get(PANEL), 'href="?r={}"'.format(hocicos.id))
+        self.assertContains(respuesta, "De @rescates_ejemplo")
+        self.assertContains(self.client.get(PANEL), 'href="?r={}"'.format(rescatista.id))
 
     def test_lo_que_no_existe_se_ignora(self):
 
