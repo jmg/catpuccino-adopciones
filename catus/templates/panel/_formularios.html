@@ -16,7 +16,8 @@ que pasaron por services/contacto.py.
       <th scope="col">Recibido</th>
       <th scope="col">Contacto</th>
       <th scope="col">Estado</th>
-      <th scope="col" class="numero">Llamadas a BuenAdoptante</th>
+      <th scope="col" class="numero">Aceptados por BuenAdoptante</th>
+      <th scope="col" class="numero">Reintentos</th>
       <th scope="col"><span class="solo-lectores">Abrir</span></th>
     </tr>
   </thead>
@@ -30,7 +31,8 @@ que pasaron por services/contacto.py.
         {% if formulario.mail %}<a href="mailto:{{ formulario.mail }}"><svg aria-hidden="true"><use href="#i-mail"/></svg>{{ formulario.mail }}</a>{% endif %}
       </td>
       <td><span class="etiqueta f-{{ formulario.estado }}" title="{{ formulario.get_estado_display }}">{{ formulario.estado_texto }}</span></td>
-      <td class="numero" data-titulo="Llamadas a BuenAdoptante">{{ formulario.llamadas_ba }}</td>
+      <td class="numero" data-titulo="Aceptados por BuenAdoptante">{% if formulario.aceptados_ba %}{{ formulario.aceptados_ba }}{% else %}<span class="nada">0</span>{% endif %}</td>
+      <td class="numero" data-titulo="Reintentos a BuenAdoptante">{% if formulario.reintentos_ba %}{{ formulario.reintentos_ba }}{% else %}<span class="nada">0</span>{% endif %}</td>
       <td class="abrir"><a href="/formularios/{{ formulario.hash }}/" target="_blank" rel="noopener">Ver formulario<span class="solo-lectores"> de {{ formulario.persona }}, en otra pestaña</span></a></td>
     </tr>
   {% endfor %}

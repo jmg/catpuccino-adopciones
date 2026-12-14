@@ -542,13 +542,15 @@ ignores what doesn't exist (`SITUACIONES`, `OPCIONES` and `ORDENES` are allowlis
 link keeping the rest: `estado`, `q` (every word, in name, zone, rescuer or animal number), `tipo`,
 `sexo`, `edad`, `formularios`, `cargado`, `ig`, `r` (one rescuer), `o` and `p`. A new dropdown is an
 entry in `OPCIONES` and its `_condicion`. Each row has its cover, how many pre-adoption forms it got,
-how many this week, the last one's date and how many times BuenAdoptante was called for it; it opens
+how many this week, the last one's date and, for BuenAdoptante, the sends it accepted and the retries; it opens
 in place and fetches its forms as an HTML fragment, 10 per page. The photo is a button of its own (laid over
 the row's, since a button can't hold another) that opens all the animal's photos full screen in a
 `<dialog>`: arrows, keys, swipe, Esc. The counts are subqueries, not joins
-(two joins multiply each other), and the number of queries is fixed. "Llamadas" is
-`buenadoptante.suma_de_llamadas()`: the API requests, retries included, minus the sends rejected
-here before calling (`SIN_FORMULARIO`, `SIN_PERSONA`) and those refused for the daily limit.
+(two joins multiply each other), and the number of queries is fixed. "Aceptados" and "Reintentos" are
+`buenadoptante.suma_de_aceptados()` (one per form or adoption it took) and `suma_de_reintentos()`
+(each call after a send's first one, without the sends rejected here before calling, `SIN_FORMULARIO`
+and `SIN_PERSONA`, nor, since 2026-12-14, the calls refused for the daily limit). They were one
+number, "llamadas", and Ruffino's 2197 read as if 432 forms had been sent five times over.
 
 **The admin's animal list is edited in place** (`catus/admin.py::FilaDelListadoForm`), and "Save"
 posts every row as it looked when the page was opened. Each field carries the value that was shown

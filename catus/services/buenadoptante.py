@@ -27,7 +27,7 @@ from datetime import timezone as datetime_timezone
 
 import requests
 from django.conf import settings
-from django.db.models import Count, Q, Sum
+from django.db.models import Case, Count, F, IntegerField, Q, Sum, When
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ SIN_CUPO = "HTTP 429 daily_"
 ESPERA_SIN_CUPO = timedelta(hours=1)
 
 #los motivos de un envío que no se pudo ni armar: quedó anotado como intento, pero a la API no
-#se la llamó (ver suma_de_llamadas())
+#se la llamó (ver suma_de_reintentos())
 SIN_FORMULARIO = "el formulario ya no existe"
 SIN_PERSONA = "el formulario no tiene nombre más email, celular o una red"
 
@@ -101,17 +101,31 @@ def descripcion_marca(marca):
     return MARCAS.get(marca, marca)
 
 
-def suma_de_llamadas():
-    """Cuántas veces se llamó a BuenAdoptante, para un .annotate() sobre ActividadBuenAdoptante
-    agrupada por animal o por formulario.
+def suma_de_aceptados():
+    """Cuántos envíos aceptó BuenAdoptante, para un .annotate() sobre ActividadBuenAdoptante
+    agrupada por animal o por formulario: uno por cada solicitud y uno por cada adopción."""
 
-    Son pedidos a la API y no envíos: uno que no contestó y se reintentó tres veces son cuatro.
-    Cuenta las solicitudes y las adopciones. No cuenta el envío que no se pudo ni armar, al que
-    enviar() ya le había sumado el intento, ni los que rechazó por el límite del día (desde
-    2026-12-14; antes sí se sumaban).
+    return Count("id", filter=Q(estado="OK"))
+
+
+def suma_de_reintentos():
+    """Cuántas veces hubo que volver a llamar por un envío que no había entrado, para el mismo
+    .annotate(): uno que entró a la cuarta son tres.
+
+    Va aparte de los aceptados: con Ruffino el panel decía "2197 llamadas" y parecía que se
+    habían mandado 2197 formularios, cuando eran 432 y el resto, reintentos. No cuenta el último
+    intento de un envío que no se pudo ni armar (a la API no se la llamó) ni los que rechazó por
+    el límite del día (desde 2026-12-14; antes sí se sumaban).
     """
 
-    return Sum("intentos") - Count("id", filter=Q(error__in=(SIN_FORMULARIO, SIN_PERSONA)))
+    no_se_armo = Q(error__in=(SIN_FORMULARIO, SIN_PERSONA))
+    #con un When por caso y no con max(): la columna es UNSIGNED y en MySQL 1 - 2 da error
+    return Sum(Case(
+        When(no_se_armo & Q(intentos__gt=2), then=F("intentos") - 2),
+        When(no_se_armo, then=0),
+        When(intentos__gt=1, then=F("intentos") - 1),
+        default=0, output_field=IntegerField(),
+    ))
 
 
 class FallaTemporal(Exception):

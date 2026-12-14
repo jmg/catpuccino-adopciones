@@ -111,14 +111,15 @@ h1 { font-size: 2rem; font-weight: 800; line-height: 1.2; letter-spacing: -0.02e
 .fila > td:last-child { padding-right: 20px; }
 .fila:hover > td, .fila.abierta > td { background: var(--fondo); }
 .fila small, .subtabla small { display: block; color: var(--texto-suave); font-weight: 400; }
-.panel .c-formularios, .panel .c-llamadas, .subtabla .numero { text-align: right; }
+.panel .c-formularios, .panel .c-aceptados, .panel .c-reintentos, .subtabla .numero { text-align: right; }
 /* al nombre le queda lo que sobra */
 .c-rescatista { width: 168px; overflow-wrap: anywhere; }
 .c-situacion { width: 162px; }
 .c-carga { width: 156px; }
 .c-formularios { width: 136px; }
 .panel .c-ultimo { width: 154px; padding-left: 24px; }
-.c-llamadas { width: 132px; }
+.c-aceptados { width: 132px; }
+.c-reintentos { width: 122px; }
 .fila .c-formularios b { font-size: 1.375rem; font-weight: 800; line-height: 1.2; color: var(--violeta-oscuro); }
 .fila .c-formularios small { color: #0b5f3a; font-weight: 600; }
 
@@ -162,7 +163,7 @@ h1 { font-size: 2rem; font-weight: 800; line-height: 1.2; letter-spacing: -0.02e
 .subtabla td { padding: 10px 12px; border-top: 1px solid var(--linea); vertical-align: top; }
 .subtabla .persona { font-weight: 700; overflow-wrap: anywhere; }
 .subtabla .fecha, .subtabla .abrir { white-space: nowrap; }
-.subtabla .numero { width: 130px; }
+.subtabla .numero { width: 124px; }
 .subtabla .abrir { text-align: right; }
 .subtabla .contacto { width: 32%; }
 .contacto a, .contacto span { display: flex; align-items: center; gap: 6px; width: fit-content; min-height: 24px; overflow-wrap: anywhere; }
@@ -211,18 +212,22 @@ html:has(.visor[open]) { overflow: hidden; }
 .visor-siguiente svg { transform: rotate(-90deg); }
 .una-sola .visor-pasar { display: none; }
 
-/* ---- Donde no entran las siete columnas, una ficha por animal */
+/* ---- Donde no entran las ocho columnas, una ficha por animal */
 
-@media (max-width: 1179.98px) {
+@media (max-width: 1339.98px) {
   .panel, .panel > tbody, .detalle:not([hidden]), .detalle > td { display: block; }
   .panel { background: none; box-shadow: none; }
   .panel > thead { display: none; }
-  .fila { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 16px; margin-bottom: 12px; padding: 14px 16px; border-radius: var(--radio); background: #fff; box-shadow: var(--sombra); scroll-margin-top: 12px; }
+  .fila { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 10px 16px; margin-bottom: 12px; padding: 14px 16px; border-radius: var(--radio); background: #fff; box-shadow: var(--sombra); scroll-margin-top: 12px; }
   .fila.abierta { margin-bottom: 0; border-radius: var(--radio) var(--radio) 0 0; }
   .fila > td.c-nombre, .fila > td { width: auto; padding: 0 !important; border: 0; background: none !important; text-align: left !important; }
-  .fila > .c-nombre { grid-column: span 2; }
+  .fila > td { grid-column: span 2; }
+  .fila > .c-nombre { grid-column: span 5; }
+  .fila > .c-rescatista { grid-column: span 3; }
   .ver-foto { left: 32px; }
   .fila > .c-situacion, .fila > .c-rescatista { align-self: center; }
+  /* "Espera aprobación" no entra en una tablet ni en un celular angosto */
+  .fila > .c-situacion .etiqueta { white-space: normal; border-radius: 14px; }
   .fila > .c-carga { order: 1; }
   .fila > [data-titulo]::before { content: attr(data-titulo); display: block; color: var(--texto-suave); font-size: 0.8125rem; }
   .detalle > td { margin-bottom: 12px; padding: 4px 16px 18px; border-radius: 0 0 var(--radio) var(--radio); background: #fff; box-shadow: var(--sombra); clip-path: inset(0 -30px -40px -30px); }
@@ -267,13 +272,13 @@ html:has(.visor[open]) { overflow: hidden; }
   .campo select { font-size: 1rem; }
 
   .fila { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); padding: 12px; }
+  .fila > td, .fila > .c-rescatista { grid-column: auto; }
   .fila > .c-nombre { grid-column: 1 / -1; }
   .fila > .c-situacion { order: -1; }
   .fila > .c-nombre { order: -2; }
   .fila > .c-rescatista { order: -1; }
   .fila > .c-rescatista::before { display: none !important; }
   .fila > .c-rescatista a { display: inline-flex; align-items: center; min-height: 44px; margin: -8px 0; }
-  .fila > .c-carga { order: 0; }
   .fila > .c-formularios, .fila > .c-ultimo { order: -1; }
   .ver-foto { left: 0; }
   /* las flechas, sobre la foto: al costado la achicarían */

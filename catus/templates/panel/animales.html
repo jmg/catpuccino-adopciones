@@ -20,7 +20,7 @@ de HTML lo da panel.formularios, paginado aparte.
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link href="{% static 'css/panel.css' %}?v=2" rel="stylesheet">
+  <link href="{% static 'css/panel.css' %}?v=3" rel="stylesheet">
 </head>
 <body>
 <a class="saltar" href="#lista">Saltar a la lista</a>
@@ -102,7 +102,7 @@ de HTML lo da panel.formularios, paginado aparte.
     <thead>
       <tr>
         {% for clave, columna in filtros.columnas.items %}
-        <th scope="col" class="c-{{ clave }}"{% if columna.sentido %} aria-sort="{{ columna.sentido }}"{% endif %}{% if clave == "llamadas" %} title="Pedidos a la API de BuenAdoptante por este animal, con los reintentos"{% endif %}><a href="{{ columna.url }}">{{ columna.titulo }}{% if columna.sentido %}<svg aria-hidden="true"><use href="#i-orden"/></svg>{% endif %}</a></th>
+        <th scope="col" class="c-{{ clave }}"{% if columna.sentido %} aria-sort="{{ columna.sentido }}"{% endif %}{% if clave == "aceptados" %} title="Formularios y adopciones de este animal que BuenAdoptante recibió"{% elif clave == "reintentos" %} title="Veces que hubo que volver a mandar un envío a BuenAdoptante porque no había entrado"{% endif %}><a href="{{ columna.url }}">{{ columna.titulo }}{% if columna.sentido %}<svg aria-hidden="true"><use href="#i-orden"/></svg>{% endif %}</a></th>
         {% if clave == "nombre" %}
         <th scope="col" class="c-situacion">Situación</th>
         <th scope="col" class="c-rescatista">Rescatista</th>
@@ -135,10 +135,11 @@ de HTML lo da panel.formularios, paginado aparte.
         {% endwith %}
         <td class="c-formularios" data-titulo="Formularios">{% if animal.formularios %}<b>{{ animal.formularios }}</b>{% else %}<span class="nada">0</span>{% endif %}{% if animal.nuevos %}<small>{{ animal.nuevos }} esta semana</small>{% endif %}</td>
         <td class="c-ultimo" data-titulo="Último formulario">{% if animal.ultimo_formulario %}{{ animal.ultimo_hace }}<small>{{ animal.ultimo_formulario|date:"d/m/Y H:i" }}</small>{% else %}<span class="nada">Ninguno</span>{% endif %}</td>
-        <td class="c-llamadas" data-titulo="Llamadas a BuenAdoptante">{% if animal.llamadas_ba %}{{ animal.llamadas_ba }}{% else %}<span class="nada">0</span>{% endif %}</td>
+        <td class="c-aceptados" data-titulo="Aceptados por BuenAdoptante">{% if animal.aceptados_ba %}{{ animal.aceptados_ba }}{% else %}<span class="nada">0</span>{% endif %}</td>
+        <td class="c-reintentos" data-titulo="Reintentos a BuenAdoptante">{% if animal.reintentos_ba %}{{ animal.reintentos_ba }}{% else %}<span class="nada">0</span>{% endif %}</td>
       </tr>
       <tr class="detalle" id="formularios-{{ animal.id }}" data-url="{% url 'panel:formularios' animal.id %}" hidden>
-        <td colspan="7"><div class="caja" aria-live="polite"></div></td>
+        <td colspan="8"><div class="caja" aria-live="polite"></div></td>
       </tr>
     {% endfor %}
     </tbody>

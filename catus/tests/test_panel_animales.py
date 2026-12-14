@@ -335,11 +335,11 @@ class OrdenTest(ConEquipo):
         self.mora = make_animal("Mora", created_at=ahora - timedelta(days=1))
         self.alma = make_animal("Alma", created_at=ahora - timedelta(days=2))
         self.toby = make_animal("Toby", created_at=ahora - timedelta(days=3))
-        for animal, formularios, hace, llamadas in ((self.alma, 1, 1, 9), (self.toby, 3, 5, 1)):
+        for animal, formularios, hace, intentos in ((self.alma, 1, 1, 9), (self.toby, 3, 5, 1)):
             for numero in range(formularios):
                 formulario = make_estado_formulario(
                     animal, tipo="A", fecha_ingreso=ahora - timedelta(days=hace + numero))
-                make_actividad(formulario, intentos=llamadas)
+                make_actividad(formulario, intentos=intentos, estado="OK")
 
     def nombres(self, orden):
         return [a.nombre for a in self.client.get(PANEL, {"o": orden}).context["pagina"]]
@@ -350,7 +350,9 @@ class OrdenTest(ConEquipo):
             "carga": ["Toby", "Alma", "Mora"], "-carga": ["Mora", "Alma", "Toby"],
             "nombre": ["Alma", "Mora", "Toby"], "-nombre": ["Toby", "Mora", "Alma"],
             "formularios": ["Mora", "Alma", "Toby"], "-formularios": ["Toby", "Alma", "Mora"],
-            "llamadas": ["Mora", "Toby", "Alma"], "-llamadas": ["Alma", "Toby", "Mora"],
+            "aceptados": ["Mora", "Alma", "Toby"], "-aceptados": ["Toby", "Alma", "Mora"],
+            #Mora y Toby empatan en cero: primero el más nuevo
+            "reintentos": ["Mora", "Toby", "Alma"], "-reintentos": ["Alma", "Mora", "Toby"],
             #Mora no tiene formularios: va al final en los dos sentidos
             "ultimo": ["Toby", "Alma", "Mora"], "-ultimo": ["Alma", "Toby", "Mora"],
         }
@@ -361,13 +363,13 @@ class OrdenTest(ConEquipo):
         self.assertEqual({o.removeprefix("-") for o in esperado}, set(panel_animales.ORDENES))
 
     def test_las_cuentas_no_se_multiplican_entre_si(self):
-        """Contar formularios y sumar llamadas con dos joins daba 9 formularios para Toby."""
+        """Contar formularios y sumar envíos con dos joins daba 9 formularios para Toby."""
 
-        make_actividad(self.toby.estadoformulario_set.first(), tipo="adoption", intentos=2)
+        make_actividad(self.toby.estadoformulario_set.first(), tipo="adoption", intentos=2, estado="OK")
 
         toby = self.client.get(PANEL, {"o": "-formularios"}).context["pagina"][0]
 
-        self.assertEqual((toby.nombre, toby.formularios, toby.llamadas_ba), ("Toby", 3, 5))
+        self.assertEqual((toby.nombre, toby.formularios, toby.aceptados_ba, toby.reintentos_ba), ("Toby", 3, 4, 1))
 
     def test_un_orden_que_no_existe_es_el_de_siempre(self):
 
@@ -399,21 +401,33 @@ class OrdenTest(ConEquipo):
         self.assertEqual(sorted(ids), sorted(Animal.objects.values_list("id", flat=True)))
 
 
-class LlamadasTest(ConEquipo):
+class EnviosABuenAdoptanteTest(ConEquipo):
+    """Los aceptados y los reintentos, por separado: con Ruffino el panel sumaba todo en "2197
+    llamadas" y parecía que se había mandado cinco veces cada uno de sus 432 formularios."""
 
-    def test_suma_los_reintentos_las_solicitudes_y_las_adopciones(self):
+    def cuentas(self, fila):
+
+        return fila.aceptados_ba, fila.reintentos_ba
+
+    def test_separa_lo_que_entro_de_lo_que_hubo_que_repetir(self):
 
         animal, otro = make_animal("Uno"), make_animal("Otro")
         formulario = make_estado_formulario(animal)
-        make_actividad(formulario, intentos=3)
-        make_actividad(formulario, intentos=1, tipo="adoption")
-        make_actividad(make_estado_formulario(animal), intentos=1)
-        #anotada y todavía sin mandar: no es una llamada
+        #entró a la cuarta, entró a la primera, y una adopción que entró a la segunda
+        make_actividad(formulario, intentos=4, estado="OK")
+        make_actividad(make_estado_formulario(animal), intentos=1, estado="OK")
+        make_actividad(formulario, intentos=2, tipo="adoption", estado="OK")
+        #todavía no entró: no está aceptado, pero ya se reintentó dos veces
+        make_actividad(make_estado_formulario(animal), intentos=3, error="Timeout")
+        #anotada y sin mandar
         make_actividad(formulario, intentos=0, tipo="adoption")
 
-        panel = {a.id: a.llamadas_ba for a in self.client.get(PANEL).context["pagina"]}
+        respuesta = self.client.get(PANEL)
 
-        self.assertEqual(panel, {animal.id: 5, otro.id: 0})
+        self.assertEqual({a.id: self.cuentas(a) for a in respuesta.context["pagina"]}, {animal.id: (3, 6), otro.id: (0, 0)})
+        self.assertContains(respuesta, '<td class="c-aceptados" data-titulo="Aceptados por BuenAdoptante">3</td>', html=True)
+        self.assertContains(respuesta, '<td class="c-reintentos" data-titulo="Reintentos a BuenAdoptante">6</td>', html=True)
+        self.assertNotContains(respuesta, "Llamadas")
 
     def test_no_cuenta_el_envio_que_no_se_pudo_armar(self):
         """Sin nombre o sin ningún contacto el envío se rechaza acá, antes de llamar, pero
@@ -427,11 +441,13 @@ class LlamadasTest(ConEquipo):
         llamar.assert_not_called()
         rechazada.refresh_from_db()
         self.assertEqual((rechazada.intentos, rechazada.estado), (1, "E"))
-        #el que contestó que no, en cambio, sí fue una llamada
-        make_actividad(formulario, intentos=1, estado="E", error="HTTP 400 invalid")
 
-        self.assertEqual([a.llamadas_ba for a in self.client.get(PANEL).context["pagina"]], [1])
-        self.assertEqual([f.llamadas_ba for f in self.client.get(subtabla(formulario.gato)).context["pagina"]], [1])
+        for intentos, reintentos in ((1, 0), (2, 0), (4, 2)):
+            with self.subTest(intentos=intentos):
+                ActividadBuenAdoptante.objects.filter(id=rechazada.id).update(intentos=intentos)
+
+                self.assertEqual([self.cuentas(a) for a in self.client.get(PANEL).context["pagina"]], [(0, reintentos)])
+                self.assertEqual([self.cuentas(f) for f in self.client.get(subtabla(formulario.gato)).context["pagina"]], [(0, reintentos)])
 
     def test_la_subtabla_cuenta_solo_las_de_ese_animal(self):
         """Con un mismo formulario se puede adoptar más de un animal: la subtabla tiene que
@@ -439,12 +455,12 @@ class LlamadasTest(ConEquipo):
 
         animal = make_animal()
         formulario = make_estado_formulario(animal)
-        make_actividad(formulario, intentos=2)
-        make_actividad(formulario, intentos=4, tipo="adoption", animal=make_animal("Hermano"))
+        make_actividad(formulario, intentos=2, estado="OK")
+        make_actividad(formulario, intentos=4, tipo="adoption", animal=make_animal("Hermano"), estado="OK")
 
         pagina = self.client.get(subtabla(animal)).context["pagina"]
 
-        self.assertEqual([f.llamadas_ba for f in pagina], [2])
+        self.assertEqual([self.cuentas(f) for f in pagina], [(1, 1)])
 
 
 class SubtablaTest(ConEquipo):

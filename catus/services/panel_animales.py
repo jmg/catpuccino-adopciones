@@ -1,6 +1,6 @@
 """El panel de animales del equipo (catus/panel.py): todos los del sitio, con su foto, cuántos
-formularios de pre-adopción recibió cada uno y cuántas veces se llamó a BuenAdoptante por él, con
-filtros, buscador y orden; y los formularios de cada uno, paginados aparte.
+formularios de pre-adopción recibió cada uno y cuántos envíos le aceptó BuenAdoptante, con filtros,
+buscador y orden; y los formularios de cada uno, paginados aparte.
 
 Lo que muestra cada fila se busca para la página entera, con un número fijo de consultas.
 """
@@ -16,7 +16,7 @@ from django.utils.timesince import timesince
 from forms_builder.forms.models import Field, FieldEntry
 
 from catus.models import ActividadBuenAdoptante, Animal, AnimalImage, CatusUser, EstadoFormulario
-from catus.services.buenadoptante import TIPOS_PREADOPCION, suma_de_llamadas
+from catus.services.buenadoptante import TIPOS_PREADOPCION, suma_de_aceptados, suma_de_reintentos
 from catus.services.contacto import link_de_whatsapp, mail_valido
 
 ANIMALES_POR_PAGINA = 20
@@ -53,8 +53,10 @@ ORDENES = {
     "formularios": ("formularios", "Formularios", "Menos formularios", "Más formularios"),
     "ultimo": ("ultimo_formulario", "Último formulario", "Último formulario, el más viejo primero",
                "Último formulario, el más nuevo primero"),
-    "llamadas": ("llamadas_ba", "Llamadas a BuenAdoptante", "Menos llamadas a BuenAdoptante",
-                 "Más llamadas a BuenAdoptante"),
+    "aceptados": ("aceptados_ba", "Aceptados por BuenAdoptante", "Menos aceptados por BuenAdoptante",
+                  "Más aceptados por BuenAdoptante"),
+    "reintentos": ("reintentos_ba", "Reintentos", "Menos reintentos a BuenAdoptante",
+                   "Más reintentos a BuenAdoptante"),
 }
 ORDEN_POR_DEFECTO = "-carga"
 
@@ -244,8 +246,8 @@ def cuentas_por_situacion(filtros):
 
 def pagina_de_animales(filtros, numero):
     """Una página de animales, con `fotos`, `situacion_texto`, `formularios`, `nuevos` (los de la
-    última semana), `ultimo_formulario`, `ultimo_hace` y `llamadas_ba` en cada uno. Un número de
-    página que no existe da la más cercana."""
+    última semana), `ultimo_formulario`, `ultimo_hace`, `aceptados_ba` y `reintentos_ba` en cada
+    uno. Un número de página que no existe da la más cercana."""
 
     columna = F(ORDENES[filtros.orden.removeprefix("-")][0])
 
@@ -258,7 +260,8 @@ def pagina_de_animales(filtros, numero):
         .annotate(
             formularios=Coalesce(_de_cada_animal(_preadopcion(), "gato", Count("id")), 0),
             ultimo_formulario=_de_cada_animal(_preadopcion(), "gato", Max("fecha_ingreso")),
-            llamadas_ba=Coalesce(_de_cada_animal(ActividadBuenAdoptante.objects, "animal", suma_de_llamadas()), 0),
+            aceptados_ba=Coalesce(_de_cada_animal(ActividadBuenAdoptante.objects, "animal", suma_de_aceptados()), 0),
+            reintentos_ba=Coalesce(_de_cada_animal(ActividadBuenAdoptante.objects, "animal", suma_de_reintentos()), 0),
         )
         #los que no tienen el dato van siempre al final, y los empates (muchos con cero
         #formularios) por lo más nuevo: sin un desempate fijo, uno podía salir en dos páginas
@@ -305,7 +308,8 @@ def _fotos(ids):
 
 def pagina_de_formularios(animal, numero):
     """Una página de los formularios de pre-adopción de un animal, del más nuevo al más viejo,
-    con `persona`, `celular`, `whatsapp`, `mail`, `hace`, `estado_texto` y `llamadas_ba` en cada uno."""
+    con `persona`, `celular`, `whatsapp`, `mail`, `hace`, `estado_texto`, `aceptados_ba` y
+    `reintentos_ba` en cada uno."""
 
     formularios = (_preadopcion(gato=animal)
                    .order_by(F("fecha_ingreso").desc(nulls_last=True), "-id"))
@@ -315,9 +319,10 @@ def pagina_de_formularios(animal, numero):
     respuestas = _respuestas(pagina.object_list)
     #con un mismo formulario se puede adoptar más de un animal: acá van solo las de este, que
     #son las que suma su fila
-    pedidos = dict(ActividadBuenAdoptante.objects
-                   .filter(estado_formulario__in=[f.id for f in pagina.object_list], animal=animal)
-                   .values_list("estado_formulario_id").annotate(n=suma_de_llamadas()))
+    envios = {formulario: cuentas for formulario, *cuentas in
+              ActividadBuenAdoptante.objects
+              .filter(estado_formulario__in=[f.id for f in pagina.object_list], animal=animal)
+              .values_list("estado_formulario_id").annotate(a=suma_de_aceptados(), r=suma_de_reintentos())}
 
     for formulario in pagina.object_list:
         respuesta = respuestas.get(formulario.form_entry_id, {})
@@ -328,7 +333,7 @@ def pagina_de_formularios(animal, numero):
         formulario.mail = mail_valido(respuesta.get(EMAIL))
         formulario.hace = hace(formulario.fecha_ingreso)
         formulario.estado_texto = ESTADOS_CORTOS.get(formulario.estado) or formulario.get_estado_display()
-        formulario.llamadas_ba = pedidos.get(formulario.id, 0)
+        formulario.aceptados_ba, formulario.reintentos_ba = envios.get(formulario.id, (0, 0))
 
     return pagina
 
