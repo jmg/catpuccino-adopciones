@@ -5,7 +5,8 @@ Si el reintento de una solicitud encuentra a la persona con 1★ o 2★, el form
 llegó al rescatista (BuenAdoptante no puede frenar un formulario por estar caído): no se
 frena, se le avisa al rescatista y al equipo.
 
-Corre cada 15 minutos. Manda pocos por corrida: el cupo de la API es diario.
+Corre cada 15 minutos. Manda pocos por corrida: el cupo de la API es diario. Cuando se agota,
+corta y prueba con un solo envío por hora hasta que vuelva a haber (BuenAdoptanteService.sin_cupo).
 """
 import html
 import logging
@@ -13,7 +14,7 @@ import logging
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from catus.services.buenadoptante import CALIFICACIONES, BuenAdoptanteService
+from catus.services.buenadoptante import CALIFICACIONES, SIN_CUPO, BuenAdoptanteService
 from catus.utils import send_html_email
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,10 @@ class Command(BaseCommand):
             self.stdout.write("BuenAdoptante está apagado: no se manda nada.")
             return
 
+        if servicio.sin_cupo():
+            self.stdout.write("BuenAdoptante: sin cupo por hoy, no se manda nada.")
+            return
+
         enviadas = fallidas = avisos = 0
         for actividad in servicio.pendientes(self.POR_CORRIDA):
             if servicio.enviar(actividad):
@@ -45,6 +50,8 @@ class Command(BaseCommand):
                     avisos += 1
             else:
                 fallidas += 1
+                if (actividad.error or "").startswith(SIN_CUPO):
+                    break
 
         self.stdout.write("BuenAdoptante: {} enviadas, {} sin enviar, {} avisos.".format(enviadas, fallidas, avisos))
 

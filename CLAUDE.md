@@ -529,7 +529,15 @@ shows applicants' contact details, so both views need `view_animal` **and**
 `view_estadoformulario`, behind `admin_site.admin_view`. The counts are subqueries, not joins
 (two joins multiply each other), and the number of queries is fixed. "Llamadas" is
 `buenadoptante.suma_de_llamadas()`: the API requests, retries included, minus the sends rejected
-here before calling (`SIN_FORMULARIO`, `SIN_PERSONA`).
+here before calling (`SIN_FORMULARIO`, `SIN_PERSONA`) and those refused for the daily limit.
+
+**BuenAdoptante's daily limit** (`services/buenadoptante.py`, `SIN_CUPO`). Its API caps queries
+and calls per day (renewed at 00:00 UTC) and answers 429 `daily_…` past that. Such an answer
+costs the send no attempt and leaves it pending, so it can't end up rejected (`E`), and the
+`enviar_buenadoptante` cron stops there and tries a single send per hour until one gets in
+(`sin_cupo()`). A submitted form always asks, limit or not: it is one call, and the only moment
+the form can be stopped. On 2026-12-13, with 654 forms, the cron kept retrying 20 every 15
+minutes, burned the call limit too and left 29 sends without attempts.
 
 **Duplicate listings** (`services/duplicados.py`). On create only, before anything is saved,
 `EditView` checks the account's own `D`/`R` animals from the last 90 days and, on a match,

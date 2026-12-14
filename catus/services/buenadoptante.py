@@ -23,6 +23,7 @@ import json
 import logging
 import re
 from datetime import timedelta
+from datetime import timezone as datetime_timezone
 
 import requests
 from django.conf import settings
@@ -64,6 +65,15 @@ MAX_RESPUESTA = 2000
 #cuántas veces reintenta el cron antes de dejar un envío por imposible
 MAX_INTENTOS = 12
 
+#cómo empieza el error de un pedido que BuenAdoptante no atendió por haber llegado al límite del
+#día (daily_cap_reached, el de consultas, y daily_call_ceiling_reached, el de llamadas, que se
+#gasta también con los pedidos que rechaza)
+SIN_CUPO = "HTTP 429 daily_"
+
+#sin cupo, cada cuánto prueba el cron: el límite se renueva a las 00:00 UTC, pero el 2026-12-14
+#volvió a aceptar envíos a media mañana
+ESPERA_SIN_CUPO = timedelta(hours=1)
+
 #los motivos de un envío que no se pudo ni armar: quedó anotado como intento, pero a la API no
 #se la llamó (ver suma_de_llamadas())
 SIN_FORMULARIO = "el formulario ya no existe"
@@ -97,7 +107,8 @@ def suma_de_llamadas():
 
     Son pedidos a la API y no envíos: uno que no contestó y se reintentó tres veces son cuatro.
     Cuenta las solicitudes y las adopciones. No cuenta el envío que no se pudo ni armar, al que
-    enviar() ya le había sumado el intento.
+    enviar() ya le había sumado el intento, ni los que rechazó por el límite del día (desde
+    2026-12-14; antes sí se sumaban).
     """
 
     return Sum("intentos") - Count("id", filter=Q(error__in=(SIN_FORMULARIO, SIN_PERSONA)))
@@ -105,6 +116,10 @@ def suma_de_llamadas():
 
 class FallaTemporal(Exception):
     """BuenAdoptante no contestó o no pudo: se reintenta más tarde."""
+
+
+class SinCupo(FallaTemporal):
+    """Se llegó al límite del día: no es una falla de este envío y no le gasta un intento."""
 
 
 class Rechazo(Exception):
@@ -365,12 +380,16 @@ class BuenAdoptanteService:
         if respuesta.status_code == 409:
             return dict(datos, _ya_guardado=True)
 
-        #clave mal, de otro ambiente o revocada, cupo del día, BuenAdoptante caído: puede
+        motivo = "HTTP {} {}".format(respuesta.status_code, codigo or "").strip()
+        if motivo.startswith(SIN_CUPO):
+            raise SinCupo(motivo)
+
+        #clave mal, de otro ambiente o revocada, BuenAdoptante caído: puede
         #arreglarse solo o al cambiar la config, así que se reintenta
         if respuesta.status_code in (401, 403, 429) or respuesta.status_code >= 500:
-            raise FallaTemporal("HTTP {} {}".format(respuesta.status_code, codigo or "").strip())
+            raise FallaTemporal(motivo)
 
-        raise Rechazo("HTTP {} {}".format(respuesta.status_code, codigo or "").strip())
+        raise Rechazo(motivo)
 
     def enviar(self, actividad):
         """Manda una actividad y guarda lo que contestó. Devuelve True si quedó enviada.
@@ -384,6 +403,13 @@ class BuenAdoptanteService:
 
         try:
             datos = self._llamar(self.cuerpo(actividad))
+        except SinCupo as e:
+            actividad.intentos -= 1
+            actividad.error = str(e)[:255]
+            actividad.estado = "P"
+            logger.warning("BuenAdoptante no tomó el envío %s por el límite del día: %s", actividad.id, e)
+            self._guardar(actividad)
+            return False
         except FallaTemporal as e:
             actividad.error = str(e)[:255]
             actividad.estado = "E" if actividad.intentos >= MAX_INTENTOS else "P"
@@ -548,11 +574,34 @@ class BuenAdoptanteService:
 
     #---- el cron
 
+    def sin_cupo(self):
+        """Si lo último que contestó BuenAdoptante, hace menos de una hora y en el mismo día UTC,
+        es que se llegó al límite.
+
+        Solo frena al cron. Un formulario que entra pregunta siempre, aunque sea para recibir
+        otro no: es un solo pedido, y es el único momento en que se lo puede frenar. Si uno
+        pasa, el cron se entera por acá y sigue.
+
+        El 2026-12-13 entraron 654 formularios: con el cupo agotado el cron insistía con 20 cada
+        15 minutos, gastó también el tope de llamadas, y 29 envíos se quedaron sin intentos.
+        """
+        from catus.models import ActividadBuenAdoptante
+
+        ultima = (ActividadBuenAdoptante.objects.filter(ultimo_intento__isnull=False)
+                  .order_by("-ultimo_intento").values_list("error", "ultimo_intento").first())
+        if ultima is None or not (ultima[0] or "").startswith(SIN_CUPO):
+            return False
+
+        ahora = timezone.now()
+        return (ahora - ultima[1] < ESPERA_SIN_CUPO
+                and ahora.astimezone(datetime_timezone.utc).date() == ultima[1].astimezone(datetime_timezone.utc).date())
+
     def pendientes(self, limite):
         """Los envíos pendientes cuyo reintento ya toca, del más viejo al más nuevo.
 
         Entre intentos se espera cada vez más (15 min, 30, 45...): con BuenAdoptante caído
-        o el cupo del día agotado, insistir cada vez no sirve.
+        insistir cada vez no sirve. A los que no entraron por el límite del día no se los hace
+        esperar: de eso se ocupa sin_cupo().
         """
         from catus.models import ActividadBuenAdoptante
 
@@ -560,7 +609,8 @@ class BuenAdoptanteService:
         listos = []
         for actividad in ActividadBuenAdoptante.objects.filter(estado="P").select_related("estado_formulario", "animal").order_by("id"):
             espera = timedelta(minutes=15 * actividad.intentos)
-            if actividad.ultimo_intento is None or actividad.ultimo_intento + espera <= ahora:
+            if actividad.ultimo_intento is None or (actividad.error or "").startswith(SIN_CUPO) \
+                    or actividad.ultimo_intento + espera <= ahora:
                 listos.append(actividad)
             if len(listos) >= limite:
                 break

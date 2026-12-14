@@ -35,7 +35,7 @@ def avisos_de_coincidencia():
     return [m for m in mail.outbox if m.subject.startswith("BuenAdoptante ya conocía")]
 
 
-def respuesta_api(nivel=0, status=200, match="found", flags=None, alerts=None):
+def respuesta_api(nivel=0, status=200, match="found", flags=None, alerts=None, error="algo"):
     """Lo que contesta POST /api/v1/search en modo exacto (ver /api/v1/docs)."""
 
     cuerpo = {
@@ -46,7 +46,7 @@ def respuesta_api(nivel=0, status=200, match="found", flags=None, alerts=None):
         "profile": {"url": "https://ba.test/adopter/p-1", "ratingLevel": nivel},
     }
     respuesta = mock.Mock(status_code=status)
-    respuesta.json.return_value = cuerpo if status == 200 else {"error": {"code": "algo"}}
+    respuesta.json.return_value = cuerpo if status == 200 else {"error": {"code": error}}
     return respuesta
 
 
@@ -184,6 +184,18 @@ class EnvioDelFormularioTest(FormularioDePreadopcion, TestCase):
             self.enviar_con(respuesta_api(status=status))
             self.assertEqual(EstadoFormulario.objects.get().estado, "N", status)
             self.assertEqual(ActividadBuenAdoptante.objects.get().estado, "P", status)
+
+    def test_sin_cupo_el_formulario_pasa_y_no_gasta_un_intento(self):
+        """Y pregunta aunque el de recién ya haya recibido un no: es el único momento en que se
+        puede frenar el formulario, y así se nota enseguida si volvió a haber cupo."""
+
+        for _ in range(2):
+            _, post, mails = self.enviar_con(respuesta_api(status=429, error="daily_cap_reached"))
+            self.assertTrue(post.called)
+            self.assertTrue(mails.called, "el rescatista tiene que recibir el formulario igual")
+
+        self.assertEqual(list(ActividadBuenAdoptante.objects.values_list("estado", "intentos", "error")),
+                         [("P", 0, "HTTP 429 daily_cap_reached")] * 2)
 
     def test_lo_que_se_manda(self):
 
@@ -466,6 +478,60 @@ class CronTest(TestCase):
         post, _ = self.correr(respuesta_api(nivel=4))
 
         self.assertFalse(post.called, "a los 5 minutos del segundo intento todavía no toca")
+
+    def pendientes(self, cuantos, **kwargs):
+
+        for numero in range(cuantos):
+            ActividadBuenAdoptante.objects.create(
+                estado_formulario=self.estado, animal=self.gato, tipo="adoption_request",
+                external_id="catpuccino-solicitud-cola-{}".format(numero), **kwargs)
+
+    def test_sin_cupo_corta_y_no_vuelve_a_probar_hasta_la_hora(self):
+        """El 2026-12-13 siguió insistiendo con 20 cada 15 minutos: gastó también el tope de
+        llamadas del día y dejó 29 envíos sin intentos, que ya no se mandaban nunca."""
+
+        self.pendientes(5, intentos=11)
+        agotado = respuesta_api(status=429, error="daily_call_ceiling_reached")
+        mediodia = timezone.now().replace(hour=12, minute=0)
+
+        with mock.patch("django.utils.timezone.now", return_value=mediodia):
+            self.assertEqual(self.correr(agotado)[0].call_count, 1, "con el primer no alcanza")
+        with mock.patch("django.utils.timezone.now", return_value=mediodia + timedelta(minutes=45)):
+            self.assertEqual(self.correr(agotado)[0].call_count, 0)
+        with mock.patch("django.utils.timezone.now", return_value=mediodia + timedelta(minutes=60)):
+            self.assertEqual(self.correr(agotado)[0].call_count, 1, "a la hora prueba con uno")
+
+        self.assertEqual(set(ActividadBuenAdoptante.objects.values_list("estado", "intentos")), {("P", 11)})
+
+        #volvió a haber: salen todos juntos, sin esperar por los intentos que ya tenían
+        with mock.patch("django.utils.timezone.now", return_value=mediodia + timedelta(minutes=120)):
+            self.assertEqual(self.correr(respuesta_api(match="not_found"))[0].call_count, 5)
+        self.assertEqual(ActividadBuenAdoptante.objects.filter(estado="OK").count(), 5)
+
+    def test_el_cupo_vuelve_con_el_dia_utc(self):
+
+        self.pendientes(1)
+        antes = timezone.now().replace(hour=23, minute=45)
+
+        with mock.patch("django.utils.timezone.now", return_value=antes):
+            self.correr(respuesta_api(status=429, error="daily_cap_reached"))
+        with mock.patch("django.utils.timezone.now", return_value=antes + timedelta(minutes=16)):
+            self.assertEqual(self.correr(respuesta_api(match="not_found"))[0].call_count, 1)
+
+    def test_si_un_formulario_paso_el_cron_sigue(self):
+
+        self.pendientes(2, error="HTTP 429 daily_cap_reached", ultimo_intento=timezone.now() - timedelta(minutes=10))
+        ActividadBuenAdoptante.objects.create(tipo="adoption_request", external_id="recien", estado="OK", intentos=1,
+                                              ultimo_intento=timezone.now() - timedelta(minutes=1))
+
+        self.assertEqual(self.correr(respuesta_api(match="not_found"))[0].call_count, 2)
+
+    def test_otra_falla_si_gasta_intentos_y_no_corta(self):
+
+        self.pendientes(3, intentos=11)
+
+        self.assertEqual(self.correr(respuesta_api(status=503))[0].call_count, 3)
+        self.assertEqual(set(ActividadBuenAdoptante.objects.values_list("estado", "intentos")), {("E", 12)})
 
     def test_un_rechazo_no_se_reintenta(self):
 
