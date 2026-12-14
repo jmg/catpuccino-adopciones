@@ -286,7 +286,7 @@ class EnvioDelFormularioTest(FormularioDePreadopcion, TestCase):
         """Con una sola palabra BuenAdoptante rechaza la consulta entera (full_name_required)
         y el formulario pasaba sin revisar: pasaba en 12 de 314 formularios en 90 días."""
 
-        for nombre in ("Lu", "  Ana  ", "ana@ejemplo.test", "Ana 1234"):
+        for nombre in ("Lu", "  Ana  ", "ana@ejemplo.test", "Ana 1234", "Ana <script>alert(1)</script>"):
             with self.subTest(nombre=nombre), \
                     mock.patch("catus.services.buenadoptante.requests.post") as post, \
                     mock.patch("catus.views.adoption.send_html_email") as mails:
@@ -296,6 +296,7 @@ class EnvioDelFormularioTest(FormularioDePreadopcion, TestCase):
                 self.assertFalse(post.called)
                 self.assertFalse(mails.called)
                 self.assertIn("Poné tu nombre y apellido", pagina)
+                self.assertNotIn("<script>alert(1)", pagina)
 
     def test_el_navegador_controla_el_nombre_antes_de_enviar(self):
 

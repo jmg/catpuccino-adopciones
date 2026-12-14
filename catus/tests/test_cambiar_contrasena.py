@@ -1,6 +1,11 @@
-"""Cambiar la contraseña estando adentro, con las páginas del sitio."""
+"""Cambiar la contraseña estando adentro, con las páginas del sitio.
+
+Tienen que ser propias: las que trae Django (registration/password_change_form.html) son del
+admin, con links a su dirección, que es secreta.
+"""
 from django.contrib.auth import authenticate
 from django.test import TestCase
+from django.urls import reverse
 
 from catus.tests.factories import make_user
 
@@ -24,6 +29,7 @@ class CambiarContrasenaTest(TestCase):
                 respuesta = self.client.get(url)
                 self.assertEqual(respuesta.status_code, 200)
                 self.assertContains(respuesta, "acceso-titulo")
+                self.assertNotContains(respuesta, reverse("admin:index"))
 
     def test_la_cambia(self):
 

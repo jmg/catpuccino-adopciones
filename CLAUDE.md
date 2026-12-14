@@ -137,7 +137,7 @@ walks every view class in `catus/views/*.py` and registers it:
 
 Only the admin, `forms_builder` (`/forms/`), auth views and media are wired manually. The password
 change pages have their own template names (`registration/cambiar_contrasena.html`): Django's default
-ones belong to the admin. The
+ones belong to the admin, whose header links to its secret URL. The
 admin lives at the URL from config (`ADMIN_URL`), not `/admin/`.
 
 ## Architecture
@@ -745,7 +745,10 @@ not it has an account, so the message doesn't reveal which ones do).
   index-based lookups: deleting one form in the admin silently shifts the rest.
 - The public form's answers are attacker-controlled text. `AdoptionService` marks only the
   `<img>`/`<a>` it builds for uploaded photos as safe; never add `|safe` back to the
-  templates that render those values.
+  templates that render those values. JSON goes out through `json_response()`/`JsonResponse`,
+  never `HttpResponse(json.dumps(...))`: as `text/html` a browser opening the link ran the name
+  someone had typed in the form. The name check (`es_nombre_y_apellido`, and its twin in
+  `preadoption.html`) also refuses `<` and `>`, and mails escape the name by hand.
 - Rich text written by users (`Animal.datos`, `CatusUser.description`) goes through the
   `|html_seguro` filter, backed by `services/html_seguro.py` — an allowlist sanitizer built
   on stdlib. Don't swap it for `|safe`. A sanitizer library would be a new dependency, which

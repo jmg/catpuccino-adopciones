@@ -20,7 +20,7 @@ from django.test import TestCase, override_settings
 from django.views.generic import TemplateView, View
 from django.views.generic.base import ContextMixin, TemplateResponseMixin
 
-from catus.tests.factories import make_animal, make_animal_image, make_user
+from catus.tests.factories import make_animal, make_animal_image, make_estado_formulario, make_user
 
 
 URLS_SOLO_POST = [
@@ -254,3 +254,23 @@ class PostEnUrlsSoloPostTest(SoloPostTestCase):
         response = self.client.post("/facebook/login/", {"access_token": "x"})
 
         self.assertEqual(response.status_code, 403)
+
+
+class JsonNoEsHtmlTest(TestCase):
+    """json_response() contestaba el JSON como text/html: abrir en una pestaña el link de una
+    búsqueda mostraba el nombre de quien mandó un formulario como parte de la página, y el
+    formulario es público. El control del nombre no alcanza: los de antes ya están guardados."""
+
+    def test_la_busqueda_de_formularios(self):
+
+        rescatista = make_user(email="busca@catpuccino.test")
+        animal = make_animal(nombre="Willy", cargado_por=rescatista)
+        nombre = "Ana <script>alert(1)</script>"
+        make_estado_formulario(animal=animal, persona_nombre=nombre, tipo="A")
+        self.client.force_login(rescatista)
+
+        respuesta = self.client.get("/animal/buscarformularios/", {"animal_id": animal.id, "q": "ana"})
+
+        self.assertEqual(respuesta["Content-Type"], "application/json")
+        self.assertEqual(respuesta["X-Content-Type-Options"], "nosniff")
+        self.assertEqual([r["persona"] for r in respuesta.json()["resultados"]], [nombre])

@@ -44,11 +44,11 @@ class ContratoUnaSolaVezTest(TestCase):
         self.contrato = Contrato.objects.create(hash="contrato-hash", estado_formulario=estado_form,
                                                 gato=self.animal, adoptante=adoptante)
 
-    def aceptar(self, generar=None):
+    def aceptar(self, generar=None, **datos):
 
         from catus.views.contrato import EditPersonaView
 
-        request = self.factory.post("/contrato/contrato-hash/", DATOS)
+        request = self.factory.post("/contrato/contrato-hash/", {**DATOS, **datos})
         request.user = AnonymousUser()
 
         pdf = ("/contrato/descarga/firmada/", b"%PDF-1.4", "contrato.pdf")
@@ -80,6 +80,15 @@ class ContratoUnaSolaVezTest(TestCase):
 
         self.animal.refresh_from_db()
         self.assertEqual(self.animal.fecha_adopcion, adoptado_el)
+
+    def test_el_nombre_va_como_texto_en_el_mail(self):
+        """Lo escribe quien tiene el link del contrato, y el mail es HTML."""
+
+        _, mails = self.aceptar(persona_nombre="Ana <img src=x>")
+
+        contenidos = " ".join(str(arg) for llamada in mails.call_args_list for arg in llamada.args)
+        self.assertIn("Ana &lt;img src=x&gt; ha completado", contenidos)
+        self.assertNotIn("<img src=x>", contenidos)
 
     def test_si_otro_pedido_lo_acepto_en_el_medio_no_se_repiten_los_mails(self):
         """Dos POST simultáneos pasan los dos el primer chequeo: lo acepta uno solo."""
