@@ -47,6 +47,11 @@ urlpatterns += [
     # Its own form, from when Django's (2.0) mailed the address typed (CVE-2019-19844),
     # and a limit per connection and per address (catus/auth.py).
     path('accounts/password_reset/', PasswordResetView.as_view()),
+    # The site's own pages. Not Django's default template names: the admin uses those.
+    path('accounts/password_change/', auth_views.PasswordChangeView.as_view(
+        template_name="registration/cambiar_contrasena.html")),
+    path('accounts/password_change/done/', auth_views.PasswordChangeDoneView.as_view(
+        template_name="registration/contrasena_cambiada.html")),
     path('accounts/logout/', logout_view, name='logout'),
     path('accounts/', include('django.contrib.auth.urls')),
 

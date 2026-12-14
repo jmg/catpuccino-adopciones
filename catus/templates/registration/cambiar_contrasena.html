@@ -1,0 +1,28 @@
+{% extends "registration/base.html" %}
+{% load crispy_forms_tags %}
+
+{% block title %}Cambiar la contraseña | Catpuccino Adopciones{% endblock %}
+
+{% block login_content %}
+
+<form id="login-form" class="form" action="" method="post">
+    {% csrf_token %}
+
+    <h1 class="acceso-titulo">Cambiá tu contraseña</h1>
+    <p class="acceso-bajada">Primero la que usás ahora, y después la nueva dos veces.</p>
+
+    {{ form|crispy }}
+
+    <div class="form-group mt-4 mb-0">
+        <button type="submit" class="btn btn-primary btn-block">
+            <i class="fas fa-check-circle mr-2" aria-hidden="true"></i> Guardar la contraseña
+        </button>
+    </div>
+
+    <div class="acceso-otros">
+        <div><a href="/accounts/profile/">Volver a mi panel</a></div>
+        <div>¿No te la acordás? <a href="{% url 'password_reset' %}">Recuperala por mail</a></div>
+    </div>
+</form>
+
+{% endblock %}
