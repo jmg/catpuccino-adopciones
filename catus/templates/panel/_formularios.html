@@ -1,0 +1,51 @@
+{% comment %}
+Los formularios de un animal en el panel del equipo (panel.formularios). El nombre, el celular y el
+mail los escribe cualquiera en el formulario público: salen escapados, y a un href llegan solo los
+que pasaron por services/contacto.py.
+{% endcomment %}
+<div class="acciones">
+  {% if animal.aprobado %}<a href="{{ animal.get_ficha_url }}" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-afuera"/></svg>Ver la ficha pública</a>{% endif %}
+  {% if animal.instagram_media_url %}<a href="{{ animal.instagram_media_url }}" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-afuera"/></svg>Ver en Instagram</a>{% endif %}
+  <a href="{% url 'admin:catus_animal_change' animal.id %}" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-editar"/></svg>Editar en el admin</a>
+</div>
+{% if pagina.paginator.count %}
+<table class="subtabla">
+  <thead>
+    <tr>
+      <th scope="col">Persona</th>
+      <th scope="col">Recibido</th>
+      <th scope="col">Contacto</th>
+      <th scope="col">Estado</th>
+      <th scope="col" class="numero">Llamadas a BuenAdoptante</th>
+      <th scope="col"><span class="solo-lectores">Abrir</span></th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for formulario in pagina %}
+    <tr>
+      <td class="persona">{{ formulario.persona }}{% if formulario.copiado_de_id %}<small>Con las respuestas de otro formulario suyo</small>{% endif %}</td>
+      <td class="fecha">{% if formulario.fecha_ingreso %}{{ formulario.hace }}<small>{{ formulario.fecha_ingreso|date:"d/m/Y H:i" }}</small>{% else %}Sin fecha{% endif %}</td>
+      <td class="contacto">
+        {% if formulario.whatsapp %}<a href="{{ formulario.whatsapp }}" target="_blank" rel="noopener" title="Abrir en WhatsApp"><svg aria-hidden="true"><use href="#i-mensaje"/></svg>{{ formulario.celular }}</a>{% elif formulario.celular %}<span>{{ formulario.celular }}</span>{% endif %}
+        {% if formulario.mail %}<a href="mailto:{{ formulario.mail }}"><svg aria-hidden="true"><use href="#i-mail"/></svg>{{ formulario.mail }}</a>{% endif %}
+      </td>
+      <td><span class="etiqueta f-{{ formulario.estado }}" title="{{ formulario.get_estado_display }}">{{ formulario.estado_texto }}</span></td>
+      <td class="numero" data-titulo="Llamadas a BuenAdoptante">{{ formulario.llamadas_ba }}</td>
+      <td class="abrir"><a href="/formularios/{{ formulario.hash }}/" target="_blank" rel="noopener">Ver formulario<span class="solo-lectores"> de {{ formulario.persona }}, en otra pestaña</span></a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if pagina.has_other_pages %}
+<nav class="paginas" aria-label="Páginas de formularios de {{ animal.nombre }}">
+  <button type="button" class="larga" data-pagina="{% if pagina.has_previous %}{{ pagina.previous_page_number }}{% endif %}"{% if not pagina.has_previous %} disabled{% endif %}>Anterior</button>
+  {% for numero in paginas %}
+  {% if numero == pagina.number %}<strong aria-current="page">{{ numero }}</strong>{% elif numero == pagina.paginator.ELLIPSIS %}<span>{{ numero }}</span>{% else %}<button type="button" data-pagina="{{ numero }}">{{ numero }}</button>{% endif %}
+  {% endfor %}
+  <button type="button" class="larga" data-pagina="{% if pagina.has_next %}{{ pagina.next_page_number }}{% endif %}"{% if not pagina.has_next %} disabled{% endif %}>Siguiente</button>
+  <span class="cuenta">{{ pagina.start_index }} a {{ pagina.end_index }} de {{ pagina.paginator.count }}</span>
+</nav>
+{% endif %}
+{% else %}
+<p class="ninguno">Todavía no recibió formularios de pre-adopción.</p>
+{% endif %}

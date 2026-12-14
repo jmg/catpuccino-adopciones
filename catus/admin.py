@@ -1,9 +1,7 @@
 import logging
 
 from django.contrib import admin
-from django.core.exceptions import PermissionDenied
-from django.shortcuts import get_object_or_404
-from django.template.response import TemplateResponse
+from django.shortcuts import redirect
 from django.urls import path, reverse, re_path
 
 from catus.models import Animal, AnimalImage, Contrato, ContratoPersona, EstadoFormulario, CatusUser, FacebookAccount, ChatGTPResponse
@@ -13,7 +11,6 @@ from django.contrib.auth.models import Group, User
 from django.contrib.sites.models import Site
 
 from django.utils.safestring import mark_safe
-from catus.services import en_adopcion
 from catus.services.instagram_auto import InstagramAutoService
 from catus.services.mail import MailService
 
@@ -36,48 +33,11 @@ class AnimalAdmin(admin.ModelAdmin):
 
     def get_urls(self):
 
-        #antes que las del admin, que terminan en un <path:object_id>/ que se queda con todo
+        #el panel de animales estuvo acá un día antes de tener su página (catus/panel.py)
         return [
-            path("en-adopcion/", self.admin_site.admin_view(self.en_adopcion_view), name="catus_animal_en_adopcion"),
-            path("en-adopcion/<int:animal_id>/formularios/", self.admin_site.admin_view(self.formularios_view),
-                 name="catus_animal_formularios"),
+            path("en-adopcion/", lambda request: redirect(
+                reverse("panel:animales") + ("?" + request.GET.urlencode() if request.GET else ""))),
         ] + super().get_urls()
-
-    def _ve_los_formularios(self, request):
-        """Los dos traen datos de quienes se postularon. admin_view ya pidió entrar al admin;
-        esto es para una cuenta del equipo con permisos recortados."""
-
-        if not self.has_view_permission(request) or not request.user.has_perm("catus.view_estadoformulario"):
-            raise PermissionDenied
-
-    def en_adopcion_view(self, request):
-        """El panel: los animales en adopción con cuántos formularios tiene cada uno."""
-
-        self._ve_los_formularios(request)
-        orden = en_adopcion.orden_valido(request.GET.get("o"))
-        pagina = en_adopcion.pagina_de_animales(request.GET.get("p"), orden)
-
-        return TemplateResponse(request, "admin/catus/animal/en_adopcion.html", {
-            **self.admin_site.each_context(request),
-            "title": "Animales en adopción",
-            "opts": self.opts,
-            "orden": orden,
-            "columnas": en_adopcion.columnas(orden),
-            "opciones": en_adopcion.opciones(),
-            "pagina": pagina,
-            "paginas": pagina.paginator.get_elided_page_range(pagina.number, on_each_side=2, on_ends=1),
-        })
-
-    def formularios_view(self, request, animal_id):
-        """La subtabla de un animal, que el panel pide al desplegarlo y al cambiarla de página."""
-
-        self._ve_los_formularios(request)
-        animal = get_object_or_404(Animal, id=animal_id)
-
-        return TemplateResponse(request, "admin/catus/animal/_formularios.html", {
-            "animal": animal,
-            "pagina": en_adopcion.pagina_de_formularios(animal, request.GET.get("p")),
-        })
 
     def usuario(self, obj):
 

@@ -518,15 +518,26 @@ animals are not in it), and it recognises what it marked by the exact `no_public
 one gets a mail about an animal approved in between. Running it in production is the team's
 call.
 
-**The admin's "Animales en adopción" panel** (`services/en_adopcion.py`,
-`AnimalAdmin.en_adopcion_view` and `formularios_view`, `templates/admin/catus/animal/`):
-`<ADMIN_URL>catus/animal/en-adopcion/`, linked from the admin's home and its animal list. The
-published animals (approved, in `D`), 20 per page, newest `created_at` first, each with its
-cover, how many pre-adoption forms it got, the last one's date and how many times BuenAdoptante
-was called for it; `?o=` sorts by any of those (`ORDENES`, an allowlist) over every animal, not
-just the page. A row opens in place and fetches its forms as an HTML fragment, 10 per page. It
-shows applicants' contact details, so both views need `view_animal` **and**
-`view_estadoformulario`, behind `admin_site.admin_view`. The counts are subqueries, not joins
+**The team's animal panel** (`catus/panel.py`, `services/panel_animales.py`,
+`templates/panel/`, `static/css/panel.css`, `static/js/panel.js`): `<ADMIN_URL>animales/`, linked
+from the admin's home and its animal list (the old `catus/animal/en-adopcion/` redirects there). It
+is its own page, not an admin template, but with the admin's door: `admin_site.admin_view` plus
+`view_animal` **and** `view_estadoformulario`, because it shows applicants' contact details. It hangs
+from `ADMIN_URL` in `catus_project/urls.py` and **not** from `catus/views`: there it would get a
+guessable public route whose login redirect gives away the admin URL, which is secret; for the same
+reason its answers carry `Referrer-Policy: no-referrer`. It doesn't extend `base.html` nor load
+Bootstrap or jQuery; bump the `?v=` of its CSS and JS when they change.
+
+It lists **every** animal, 20 per page, newest `created_at` first: the first version showed only the
+ones in adoption, and Ruffino, with 432 forms, was missing because he was reserved. Each animal is in
+exactly one situation (`_situacion()`, one `CASE` that the filter, the tab counts and the row's label
+share), so the tabs add up to the total. Everything else is in the URL, read by `Filtros`, which
+ignores what doesn't exist (`SITUACIONES`, `OPCIONES` and `ORDENES` are allowlists) and builds every
+link keeping the rest: `estado`, `q` (every word, in name, zone, rescuer or animal number), `tipo`,
+`sexo`, `edad`, `formularios`, `cargado`, `ig`, `r` (one rescuer), `o` and `p`. A new dropdown is an
+entry in `OPCIONES` and its `_condicion`. Each row has its cover, how many pre-adoption forms it got,
+how many this week, the last one's date and how many times BuenAdoptante was called for it; it opens
+in place and fetches its forms as an HTML fragment, 10 per page. The counts are subqueries, not joins
 (two joins multiply each other), and the number of queries is fixed. "Llamadas" is
 `buenadoptante.suma_de_llamadas()`: the API requests, retries included, minus the sends rejected
 here before calling (`SIN_FORMULARIO`, `SIN_PERSONA`) and those refused for the daily limit.

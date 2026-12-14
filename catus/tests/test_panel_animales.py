@@ -1,6 +1,6 @@
-"""El panel "Animales en adopción" del admin: los publicados, del más reciente al más viejo, con
-cuántos formularios de pre-adopción tiene cada uno y cuántas veces se llamó a BuenAdoptante por
-él, y los formularios en una subtabla paginada aparte.
+"""El panel de animales del equipo (catus/panel.py): todos los animales, con cuántos formularios de
+pre-adopción tiene cada uno y cuántas veces se llamó a BuenAdoptante por él, con filtros y orden; y
+los formularios en una subtabla paginada aparte.
 
 Muestra nombre, celular y mail de quienes se postularon: lo primero que se mira es quién entra.
 """
@@ -17,15 +17,15 @@ from django.utils import timezone
 from forms_builder.forms.models import FieldEntry, Form
 
 from catus.models import ActividadBuenAdoptante, Animal, AnimalImage
-from catus.services import en_adopcion
+from catus.services import panel_animales
 from catus.services.buenadoptante import BuenAdoptanteService
 from catus.tests.factories import make_animal, make_estado_formulario, make_field, make_form_entry, make_user
 
-PANEL = reverse("admin:catus_animal_en_adopcion")
+PANEL = reverse("panel:animales")
 
 
 def subtabla(animal):
-    return reverse("admin:catus_animal_formularios", args=[animal.id])
+    return reverse("panel:formularios", args=[animal.id])
 
 
 def make_actividad(formulario, intentos=1, tipo="adoption_request", **kwargs):
@@ -55,6 +55,24 @@ class QuienEntraTest(TestCase):
             respuesta = self.client.get(url)
             self.assertRedirects(respuesta, "{}?next={}".format(reverse("admin:login"), url), fetch_redirect_response=False)
 
+    def test_no_hay_otra_ruta_que_lo_muestre_ni_que_cuente_la_del_admin(self):
+        """La URL del admin es secreta. Una ruta pública que pidiera entrar al admin la contaría
+        en la redirección, y los links que salen del panel, en el Referer."""
+
+        for url in ("/panel/", "/panel/animales/", "/animales/panel/", "/animales/"):
+            respuesta = self.client.get(url)
+            self.assertNotIn(reverse("admin:index"), respuesta.get("Location", ""), url)
+
+        self.client.force_login(make_user("equipo@catpuccino.test", is_staff=True, is_superuser=True))
+        for url in self.urls:
+            self.assertEqual(self.client.get(url)["Referrer-Policy"], "no-referrer")
+
+    def test_el_link_viejo_del_admin_lleva_al_panel(self):
+
+        viejo = reverse("admin:catus_animal_changelist") + "en-adopcion/"
+
+        self.assertRedirects(self.client.get(viejo + "?o=-formularios"), PANEL + "?o=-formularios", fetch_redirect_response=False)
+
     def test_una_cuenta_de_rescatista_no_alcanza(self):
         """El registro del sitio es abierto: estar logueado no es un permiso."""
 
@@ -83,19 +101,20 @@ class PanelTest(ConEquipo):
     def animales(self, **datos):
         return list(self.client.get(PANEL, datos).context["pagina"])
 
-    def test_los_publicados_del_mas_reciente_al_mas_viejo(self):
+    def test_todos_del_mas_reciente_al_mas_viejo(self):
+        """Pedido del 2026-12-14: Ruffino tenía 432 formularios y no aparecía, porque lo habían
+        reservado y el panel mostraba solo los que estaban en adopción."""
 
         ahora = timezone.now()
         nuevo = make_animal("Nuevo", tipo="P", created_at=ahora)
         #republicarlo reinicia fecha_ingreso, pero no lo hace más nuevo
         viejo = make_animal("Viejo", created_at=ahora - timedelta(days=20), fecha_ingreso=ahora)
+        otros = [make_animal("Otro", created_at=ahora - timedelta(days=30 + dias), **datos) for dias, datos in enumerate((
+            {"estado": "R"}, {"estado": "A"}, {"estado": "E"}, {"aprobado": False}))]
         sin_fecha = make_animal("Sin fecha")
         Animal.objects.filter(id=sin_fecha.id).update(created_at=None, fecha_ingreso=None)
-        make_animal("Sin aprobar", aprobado=False)
-        for estado in "RAE":
-            make_animal("Ya no", estado=estado)
 
-        self.assertEqual(self.animales(), [nuevo, viejo, sin_fecha])
+        self.assertEqual(self.animales(), [nuevo, viejo] + otros + [sin_fecha])
 
     def test_cuenta_los_formularios_de_preadopcion(self):
 
@@ -117,22 +136,22 @@ class PanelTest(ConEquipo):
 
         self.assertContains(respuesta, "/gallery/portada.jpeg")
         self.assertNotContains(respuesta, "segunda.jpeg")
-        self.assertContains(respuesta, "<span>Sin foto</span>", html=True)
+        self.assertContains(respuesta, '<span class="sin-foto">Sin foto</span>', html=True)
 
     def test_pagina(self):
 
-        for numero in range(en_adopcion.ANIMALES_POR_PAGINA + 1):
+        for numero in range(panel_animales.ANIMALES_POR_PAGINA + 1):
             make_animal("Animal {}".format(numero))
 
-        self.assertEqual(len(self.animales()), en_adopcion.ANIMALES_POR_PAGINA)
+        self.assertEqual(len(self.animales()), panel_animales.ANIMALES_POR_PAGINA)
         self.assertEqual([a.nombre for a in self.animales(p=2)], ["Animal 0"])
         #un número que no existe, o que no es un número, no rompe la página
         self.assertEqual([a.nombre for a in self.animales(p=99)], ["Animal 0"])
-        self.assertEqual(len(self.animales(p="x")), en_adopcion.ANIMALES_POR_PAGINA)
+        self.assertEqual(len(self.animales(p="x")), panel_animales.ANIMALES_POR_PAGINA)
 
     def test_sin_rescatista_y_sin_animales(self):
 
-        self.assertContains(self.client.get(PANEL), "No hay animales en adopción.")
+        self.assertContains(self.client.get(PANEL), "Ningún animal coincide")
         make_animal(cargado_por=None)
         self.assertEqual(self.client.get(PANEL).status_code, 200)
 
@@ -162,6 +181,130 @@ class PanelTest(ConEquipo):
         animal = make_animal()
 
         self.assertEqual(self.client.get(reverse("admin:catus_animal_change", args=[animal.id])).status_code, 200)
+
+
+class FiltrosTest(ConEquipo):
+
+    def nombres(self, **datos):
+        return sorted(a.nombre for a in self.client.get(PANEL, datos).context["pagina"])
+
+    def pestanas(self, **datos):
+        return {p["titulo"]: p["cuenta"] for p in self.client.get(PANEL, datos).context["pestanas"]}
+
+    def test_cada_animal_esta_en_una_sola_pestana(self):
+
+        ahora = timezone.now()
+        make_animal("Publicado")
+        make_animal("Reservado", estado="R")
+        make_animal("Adoptado", estado="A", fecha_adopcion=ahora)
+        make_animal("Adoptado sin aprobar", estado="A", aprobado=False)
+        make_animal("Expirado", estado="E")
+        make_animal("Nuevo", aprobado=False)
+        make_animal("Nuevo reservado", estado="R", aprobado=False)
+        make_animal("Rechazado", estado="E", aprobado=False, no_publicar_el=ahora)
+        #se lo volvió a publicar: la fecha queda puesta y no significa nada
+        make_animal("Publicado igual", no_publicar_el=ahora)
+
+        esperado = {
+            "adopcion": ["Publicado", "Publicado igual"], "reservados": ["Reservado"],
+            "adoptados": ["Adoptado", "Adoptado sin aprobar"], "expirados": ["Expirado"],
+            "espera": ["Nuevo", "Nuevo reservado"], "no_publicados": ["Rechazado"],
+        }
+        for estado, nombres in esperado.items():
+            with self.subTest(estado=estado):
+                self.assertEqual(self.nombres(estado=estado), nombres)
+
+        self.assertEqual(set(esperado), set(panel_animales.SITUACIONES))
+        self.assertEqual(self.pestanas(), {"Todos": 9, "En adopción": 2, "Reservados": 1, "Adoptados": 2,
+                                           "Expirados": 1, "Esperan aprobación": 2, "No publicados": 1})
+        #la pestaña elegida no cambia lo que dicen las otras; los demás filtros, sí
+        self.assertEqual(self.pestanas(estado="expirados")["Todos"], 9)
+        self.assertEqual(self.pestanas(q="nuevo")["Todos"], 2)
+
+    def test_los_desplegables(self):
+
+        ahora = timezone.now()
+        michi = make_animal("Michi", sexo="M", edad="3 meses", instagram_publicado=True, created_at=ahora)
+        firulais = make_animal("Firulais", tipo="P", sexo="H", edad="4 años", created_at=ahora - timedelta(days=60))
+        make_animal("Camada", sexo="A", edad="un misterio", created_at=ahora - timedelta(days=500))
+        make_estado_formulario(michi, tipo="A")
+        make_estado_formulario(firulais, tipo="AP", estado="B", fecha_ingreso=ahora - timedelta(days=20))
+        make_estado_formulario(firulais, tipo="TP")
+
+        esperado = {
+            ("tipo", "G"): ["Camada", "Michi"], ("tipo", "P"): ["Firulais"],
+            ("sexo", "M"): ["Camada", "Michi"], ("sexo", "H"): ["Camada", "Firulais"],
+            ("edad", "cachorros"): ["Michi"], ("edad", "adultos"): ["Firulais"],
+            ("formularios", "con"): ["Firulais", "Michi"], ("formularios", "sin"): ["Camada"],
+            ("formularios", "semana"): ["Michi"], ("formularios", "bloqueados"): ["Firulais"],
+            ("cargado", "7"): ["Michi"], ("cargado", "30"): ["Michi"], ("cargado", "90"): ["Firulais", "Michi"],
+            ("cargado", "365"): ["Firulais", "Michi"], ("ig", "si"): ["Michi"], ("ig", "no"): ["Camada", "Firulais"],
+        }
+        for (clave, valor), nombres in esperado.items():
+            with self.subTest(clave=clave, valor=valor):
+                self.assertEqual(self.nombres(**{clave: valor}), nombres)
+
+        self.assertEqual(set(esperado), {(clave, valor) for clave, (_t, valores) in panel_animales.OPCIONES.items() for valor in valores})
+        self.assertEqual(self.nombres(tipo="G", formularios="con", edad="cachorros"), ["Michi"])
+
+    def test_el_buscador(self):
+
+        hocicos = make_user("hocicos@catpuccino.test", instagram="hocicosbuscan")
+        ruffino = make_animal("Ruffino", tipo="P", zona="Villa Crespo", cargado_por=hocicos)
+        make_animal("Mora", zona="Palermo", cargado_por=hocicos)
+        make_animal("Toby", zona="Villa Luro")
+
+        for buscar, nombres in (("ruff", ["Ruffino"]), ("villa", ["Ruffino", "Toby"]), ("villa crespo", ["Ruffino"]),
+                                ("@hocicosbuscan", ["Mora", "Ruffino"]), ("hocicos@", ["Mora", "Ruffino"]),
+                                ("hocicos palermo", ["Mora"]), (str(ruffino.id), ["Ruffino"]), ("#{}".format(ruffino.id), ["Ruffino"]),
+                                ("  ", ["Mora", "Ruffino", "Toby"]), ("%", []), ("9" * 70, [])):
+            with self.subTest(buscar=buscar):
+                self.assertEqual(self.nombres(q=buscar), nombres)
+
+    def test_solo_los_de_un_rescatista(self):
+
+        hocicos = make_user("hocicos@catpuccino.test", instagram="hocicosbuscan")
+        make_animal("Ruffino", cargado_por=hocicos)
+        make_animal("Toby", cargado_por=make_user("otra@catpuccino.test"))
+
+        respuesta = self.client.get(PANEL, {"r": hocicos.id})
+
+        self.assertEqual([a.nombre for a in respuesta.context["pagina"]], ["Ruffino"])
+        self.assertContains(respuesta, "De @hocicosbuscan")
+        self.assertContains(self.client.get(PANEL), 'href="?r={}"'.format(hocicos.id))
+
+    def test_lo_que_no_existe_se_ignora(self):
+
+        make_animal("Toby")
+
+        for datos in ({"estado": "D"}, {"tipo": "X"}, {"cargado": "1000000000000"}, {"formularios": "con,sin"},
+                      {"r": "x"}, {"r": "²"}, {"r": "9" * 40}, {"r": "999999"}, {"o": "password"}, {"p": "x"}):
+            with self.subTest(datos=datos):
+                self.assertEqual(self.nombres(**datos), ["Toby"])
+
+    def test_cada_link_conserva_lo_demas_y_vuelve_a_la_primera_pagina(self):
+
+        filtros = panel_animales.Filtros({"estado": "reservados", "tipo": "P", "q": "a&b", "o": "-formularios", "p": "3"})
+
+        self.assertEqual(filtros.url(), "?estado=reservados&q=a%26b&tipo=P&o=-formularios")
+        self.assertEqual(filtros.url(estado="", p=2), "?q=a%26b&tipo=P&o=-formularios&p=2")
+        self.assertEqual(filtros.sin_filtros(), "?estado=reservados&o=-formularios")
+        self.assertEqual(filtros.columnas()["formularios"]["url"], "?estado=reservados&q=a%26b&tipo=P&o=formularios")
+        self.assertEqual(panel_animales.Filtros({}).url(), "?")
+
+    def test_lo_buscado_sale_escapado(self):
+
+        respuesta = self.client.get(PANEL, {"q": "\"><script>alert(1)</script>"})
+
+        self.assertNotContains(respuesta, "<script>alert")
+
+    def test_dice_cuantos_llegaron_en_la_semana(self):
+
+        animal = make_animal()
+        make_estado_formulario(animal)
+        make_estado_formulario(animal, fecha_ingreso=timezone.now() - timedelta(days=8))
+
+        self.assertContains(self.client.get(PANEL), "<small>1 esta semana</small>", html=True)
 
 
 class OrdenTest(ConEquipo):
@@ -197,7 +340,7 @@ class OrdenTest(ConEquipo):
             with self.subTest(orden=orden):
                 self.assertEqual(self.nombres(orden), nombres)
 
-        self.assertEqual({o.removeprefix("-") for o in esperado}, set(en_adopcion.ORDENES))
+        self.assertEqual({o.removeprefix("-") for o in esperado}, set(panel_animales.ORDENES))
 
     def test_las_cuentas_no_se_multiplican_entre_si(self):
         """Contar formularios y sumar llamadas con dos joins daba 9 formularios para Toby."""
@@ -218,16 +361,15 @@ class OrdenTest(ConEquipo):
 
         respuesta = self.client.get(PANEL, {"o": "-formularios"})
 
-        self.assertContains(respuesta, '<th scope="col" class="formularios" aria-sort="descending">')
-        self.assertContains(respuesta, '<a href="?o=formularios">Formularios</a>', html=True)
-        self.assertContains(respuesta, '<a href="?o=-carga">Cargado</a>', html=True)
+        self.assertContains(respuesta, '<th scope="col" class="c-formularios" aria-sort="descending"><a href="?o=formularios">')
+        self.assertContains(respuesta, '<th scope="col" class="c-ultimo"><a href="?o=-ultimo">Último formulario</a>', html=False)
         self.assertContains(respuesta, '<option value="-formularios" selected>Más formularios</option>', html=True)
 
     def test_ordena_todos_los_animales_y_no_solo_la_pagina(self):
         """Y con muchos empatados (cero formularios) ninguno se repite ni se pierde al pasar de
         página, que conserva el orden elegido."""
 
-        for numero in range(en_adopcion.ANIMALES_POR_PAGINA):
+        for numero in range(panel_animales.ANIMALES_POR_PAGINA):
             make_animal("Animal {}".format(numero))
 
         primera = self.client.get(PANEL, {"o": "-formularios"})
@@ -313,7 +455,7 @@ class SubtablaTest(ConEquipo):
         self.assertContains(respuesta, "https://wa.me/5491155554444")
         self.assertContains(respuesta, "mailto:ana@ejemplo.test")
         self.assertContains(respuesta, "/formularios/abc-123/")
-        self.assertContains(respuesta, "En proceso de contacto con el candidato")
+        self.assertContains(respuesta, 'title="En proceso de contacto con el candidato">En contacto</span>')
         self.assertNotContains(respuesta, "De otro animal")
 
     def test_lo_que_escribio_la_persona_sale_escapado_y_no_llega_a_un_link(self):
@@ -330,7 +472,7 @@ class SubtablaTest(ConEquipo):
     def test_del_mas_nuevo_al_mas_viejo_y_paginada(self):
 
         ahora = timezone.now()
-        total = en_adopcion.FORMULARIOS_POR_PAGINA + 2
+        total = panel_animales.FORMULARIOS_POR_PAGINA + 2
         for dias in range(total):
             self.formulario(nombre="Persona {}".format(dias), fecha_ingreso=ahora - timedelta(days=dias))
 
@@ -338,7 +480,7 @@ class SubtablaTest(ConEquipo):
         segunda = self.client.get(subtabla(self.animal), {"p": 2})
 
         self.assertEqual([f.persona for f in primera.context["pagina"]],
-                         ["Persona {}".format(n) for n in range(en_adopcion.FORMULARIOS_POR_PAGINA)])
+                         ["Persona {}".format(n) for n in range(panel_animales.FORMULARIOS_POR_PAGINA)])
         self.assertEqual([f.persona for f in segunda.context["pagina"]], ["Persona 10", "Persona 11"])
         self.assertContains(primera, 'data-pagina="2"')
         self.assertContains(segunda, "11 a 12 de 12")
@@ -356,7 +498,7 @@ class SubtablaTest(ConEquipo):
     def test_sin_formularios_lo_dice_y_un_animal_que_no_existe_es_404(self):
 
         self.assertContains(self.client.get(subtabla(self.animal)), "Todavía no recibió formularios")
-        self.assertEqual(self.client.get(reverse("admin:catus_animal_formularios", args=[999999])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("panel:formularios", args=[999999])).status_code, 404)
 
     def test_las_consultas_no_crecen_con_los_formularios(self):
 

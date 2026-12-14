@@ -32,7 +32,10 @@ def logout_view(request):
     logout(request)
     return redirect(settings.LOGOUT_REDIRECT_URL)
 
-urlpatterns = []
+urlpatterns = [
+    #antes que el admin, que se queda con todo lo que empieza con su URL
+    path(settings.ADMIN_URL + "animales/", include("catus.panel")),
+]
 
 UrlsManager(urlpatterns, app_root)
 
