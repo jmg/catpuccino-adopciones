@@ -9,6 +9,8 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
+const {RUTA_BASE, jsDeLaBase} = require("./template-js");
+
 const RAIZ = path.join(__dirname, "..");
 const ESTATICOS = path.join(RAIZ, "catus", "static");
 const FIXTURES = path.join(__dirname, "fixtures");
@@ -36,6 +38,13 @@ function resolver(url) {
 }
 
 const server = http.createServer(function (req, res) {
+
+    // el script del head de base.html, recortado del template en cada pedido
+    if (req.url.split("?")[0] === RUTA_BASE) {
+        res.writeHead(200, {"Content-Type": TIPOS[".js"], "Cache-Control": "no-store"});
+        res.end(jsDeLaBase());
+        return;
+    }
 
     const archivo = resolver(req.url);
 

@@ -1112,6 +1112,12 @@ a.foto-ficha {
   -webkit-line-clamp: initial;
 }
 
+/* un toque que espera a que terminen de cargar los scripts (base.html, "antes-de-cargar") */
+.esperando-la-pagina {
+  cursor: progress;
+  opacity: 0.6;
+}
+
 .show-more-a,
 .show-more-a:hover,
 .show-more-a:focus {

@@ -1,22 +1,6 @@
 // Efectos modernos para Catpuccino Adopciones
 
 document.addEventListener('DOMContentLoaded', function() {
-  // Reemplazar la función showMore existente
-  window.showMore = function(element) {
-    const textElement = element.parentElement.previousElementSibling;
-    if (textElement.classList.contains('expanded')) {
-      textElement.classList.remove('expanded');
-      element.textContent = 'Mostrar más';
-
-      // Scroll hacia arriba hasta la tarjeta
-      const card = element.closest('.post-preview');
-      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } else {
-      textElement.classList.add('expanded');
-      element.textContent = 'Mostrar menos';
-    }
-  };
-
   // Qué descripciones necesitan "Mostrar más" lo decide index.js (revisarMostrarMas), que
   // las mide cuando se ven. Acá se medían todas una sola vez, al cargar, y a las tarjetas
   // ocultas por la paginación —que miden 0— se les sacaba el link para siempre.

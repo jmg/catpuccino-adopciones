@@ -63,4 +63,31 @@ function jsDelTemplate() {
     return js;
 }
 
-module.exports = {TEMPLATE, RUTA_JS, RESUELTO_POR_DJANGO, jsDelTemplate};
+/*
+ * El <script id="antes-de-cargar"> del head de catus/templates/base.html: "Mostrar más" y los
+ * toques que llegan antes que los scripts del final de la página. Lo sirve server.js en
+ * RUTA_BASE para cualquier harness (toque-temprano.spec.js, mostrar-mas.spec.js). Adentro no
+ * hay sintaxis de Django, a propósito: si aparece, corta acá en vez de probar otra cosa.
+ */
+const BASE = path.join(__dirname, "..", "catus", "templates", "base.html");
+const RUTA_BASE = "/template-js/base.js";
+
+function jsDeLaBase() {
+
+    const bloque = fs.readFileSync(BASE, "utf8").match(/<script id="antes-de-cargar">([\s\S]*?)<\/script>/);
+
+    if (!bloque) {
+        throw new Error("No está el <script id=\"antes-de-cargar\"> en " + BASE + ".");
+    }
+
+    const sobrante = bloque[1].match(/\{%[\s\S]{0,80}?%\}|\{\{[\s\S]{0,80}?\}\}/);
+
+    if (sobrante) {
+        throw new Error("El script antes-de-cargar de base.html tiene sintaxis de Django: " + sobrante[0]
+            + ". Tiene que andar igual sin el template.");
+    }
+
+    return bloque[1];
+}
+
+module.exports = {TEMPLATE, RUTA_JS, RESUELTO_POR_DJANGO, jsDelTemplate, RUTA_BASE, jsDeLaBase};

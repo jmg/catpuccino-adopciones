@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness de los toques antes de que cargue la página</title>
+<!-- el script del head de base.html, el de verdad (server.js lo recorta del template) -->
+<script src="/template-js/base.js"></script>
+<link rel="stylesheet" href="/static/css/modern.css">
+</head>
+<body>
+
+<!--
+  Los onclick son copia de los de catus/templates/accounts/profile.html (el panel del
+  rescatista) y de adoption/card.html: si cambian cómo llaman a sus funciones, actualizarlos
+  acá. panel-demorado.js hace de los scripts del final de la página, y el test lo demora.
+-->
+<div class="pregunta-adopcion-fila" id="pregunta-adopcion-7">
+  <button id="ya-se-adopto" type="button" onclick="marcarAdoptado('7', 'Mora')">Ya se adoptó</button>
+  <button id="republicar" type="button" onclick="marcarEnAdopcion('8')">Sí, republicar</button>
+</div>
+<!-- la patita de la tabla: el mismo animal, otro botón -->
+<button id="pata" type="button" onclick="marcarAdoptado('7', 'Mora')">Marcar a Mora como adoptada</button>
+<a id="salir" href="/salir-de-prueba/" onclick="return logout()">Salir</a>
+<button id="roto" type="button" onclick="noExiste()">Algo que nunca llega</button>
+
+<div class="post-preview">
+  <div class="animal-description-container">
+    <span class="animal-desciption show-more-text"><p>Es muy mimosa y le encanta dormir al sol.</p><p>Se lleva bien con otros gatos.</p><p>Está vacunada y castrada.</p><p>Usa la piedrita.</p></span>
+    <div><a class="show-more-a" href="javascript:" onclick="showMore(this)">Mostrar más</a></div>
+  </div>
+</div>
+
+<script src="/panel-demorado.js"></script>
+</body>
+</html>

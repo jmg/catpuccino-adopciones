@@ -62,6 +62,91 @@
   {% load jentry %}{% jentry_browser %}
 
   {% comment %}
+  Antes de que cargue nada. Los botones con onclick="algo()" llaman a funciones que llegan
+  con los scripts del final de la página (jQuery, index.js, los de cada página), y con mala
+  señal eso tarda: en el navegador de Instagram se vio pasar medio minuto. Un toque antes
+  daba "algo is not defined" y no hacía nada, como "Ya se adoptó" en el panel o "Mostrar
+  más" en las tarjetas. Inline y sin jQuery a propósito; sin sintaxis de Django adentro,
+  porque jstests/toque-temprano.spec.js prueba este mismo bloque.
+  {% endcomment %}
+  <script id="antes-de-cargar">
+  // "Mostrar más" de las tarjetas (adoption/card.html): no necesita nada, así que anda desde
+  // el primer momento. revisarUnMostrarMas(), en index.js, mira la misma clase, .expanded.
+  function showMore(link) {
+    var texto = link.parentElement.previousElementSibling;
+    var abierta = texto.classList.toggle("expanded");
+    link.textContent = abierta ? "Mostrar menos" : "Mostrar más";
+    // al cerrar una descripción larga, la página vuelve a la tarjeta
+    var tarjeta = abierta ? null : link.closest(".post-preview");
+    if (tarjeta) {
+      tarjeta.scrollIntoView({behavior: "smooth", block: "center"});
+    }
+  }
+
+  // Lo demás espera: un toque en un onclick="algo(...)" cuya función todavía no llegó se
+  // anota, y se hace cuando terminan de cargar los scripts. Tocar dos veces lo mismo, porque
+  // no pasaba nada, lo hace una sola vez. Si un script del sitio no cargó, no se hace nada:
+  // la página quedó a medias (al panel le podía faltar el diálogo de "¿Quién lo adoptó?").
+  (function () {
+    var pendientes = [], marcados = [], repitiendo = false, fallo = false;
+
+    window.addEventListener("error", function (evento) {
+      var el = evento.target;
+      if (el && el.tagName === "SCRIPT" && el.src && el.src.indexOf(location.origin + "/") === 0) {
+        fallo = true;
+      }
+    }, true);
+
+    document.addEventListener("click", function (evento) {
+      if (repitiendo || document.readyState !== "loading" || !evento.target.closest) {
+        return;
+      }
+      var el = evento.target.closest("[onclick]");
+      var codigo = el ? el.getAttribute("onclick") : "";
+      var funcion = /^\s*(?:return\s+)?([A-Za-z_$][\w$]*)\s*\(/.exec(codigo);
+      if (!funcion || typeof window[funcion[1]] === "function") {
+        return;
+      }
+      evento.preventDefault();
+      evento.stopPropagation();
+      el.setAttribute("aria-busy", "true");
+      el.classList.add("esperando-la-pagina");
+      marcados.push(el);
+      // con "this" lo que se hace depende del elemento; sin él, alcanza con el código
+      var clave = /\bthis\b/.test(codigo) ? el : codigo;
+      for (var i = 0; i < pendientes.length; i++) {
+        if (pendientes[i].clave === clave) {
+          return;
+        }
+      }
+      pendientes.push({el: el, clave: clave});
+    }, true);
+
+    document.addEventListener("DOMContentLoaded", function () {
+      // después de los otros DOMContentLoaded, como el de modern-effects.js
+      setTimeout(function () {
+        marcados.splice(0).forEach(function (el) {
+          el.removeAttribute("aria-busy");
+          el.classList.remove("esperando-la-pagina");
+        });
+        pendientes.splice(0).forEach(function (pendiente) {
+          if (fallo || !document.documentElement.contains(pendiente.el)) {
+            return;
+          }
+          // si la función sigue sin estar, da su error de siempre y Jentry se entera
+          repitiendo = true;
+          try {
+            pendiente.el.click();
+          } finally {
+            repitiendo = false;
+          }
+        });
+      });
+    });
+  })();
+  </script>
+
+  {% comment %}
   La letra va en el head: cargada al final del body, la página se pintaba primero con la
   letra del sistema y después saltaba.
   {% endcomment %}
@@ -71,7 +156,7 @@
 
   <link href="/static/css/bootstrap.min.css?v=4.6.2" rel="stylesheet" type="text/css">
   <link href="/static/css/base.css?v=11" rel="stylesheet" type="text/css">
-  <link href="/static/css/modern.css?v=7" rel="stylesheet" type="text/css">
+  <link href="/static/css/modern.css?v=8" rel="stylesheet" type="text/css">
 
   {% block css %}
   {% endblock %}
@@ -234,7 +319,7 @@
 
   {% block js %}{% endblock %}
 
-  <script src='/static/js/index.js?v=18'></script>
+  <script src='/static/js/index.js?v=19'></script>
 
   <!-- JavaScript -->
   <script src="{% static 'alertify/alertify.min.js' %}"></script>
@@ -248,7 +333,7 @@
   <link rel="stylesheet" href="{% static 'alertify/css/themes/bootstrap.min.css' %}"/>
 
   <!-- Efectos modernos -->
-  <script src='{% static "js/modern-effects.js" %}?v=3'></script>
+  <script src='{% static "js/modern-effects.js" %}?v=4'></script>
 
 </body>
 

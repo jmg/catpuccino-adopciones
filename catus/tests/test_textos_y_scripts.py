@@ -93,3 +93,36 @@ class ScriptsDeTercerosTest(SimpleTestCase):
         etiqueta = re.search(r"<script src=\"https://browser\.sentry-cdn\.com/[^\"]+\"[^>]*>", texto).group(0)
         self.assertRegex(etiqueta, r"/\d+\.\d+\.\d+/")
         self.assertIn("integrity=", etiqueta)
+
+
+class ToquesAntesDeCargarTest(TestCase):
+    """Los botones llaman con onclick a funciones que llegan con los scripts del final de la
+    página. Con mala señal, "Ya se adoptó" en el panel y "Mostrar más" en las tarjetas daban
+    "is not defined" y no hacían nada (7 veces en Jentry, de noviembre a diciembre de 2026). El
+    script del head de base.html hace andar "Mostrar más" de entrada y guarda los demás toques
+    hasta que la página carga; lo prueba jstests/toque-temprano.spec.js, y acá que esté antes
+    de cualquier botón."""
+
+    MARCA = '<script id="antes-de-cargar">'
+
+    def test_va_en_el_head_antes_de_cualquier_boton(self):
+
+        rescatista = make_user(email="toques@catpuccino.test")
+        make_animal(nombre="Mora", cargado_por=rescatista, datos="<p>Muy mimosa.</p>" * 20)
+        self.client.force_login(rescatista)
+
+        for url in ("/", "/accounts/profile/"):
+            with self.subTest(url):
+                pagina = self.client.get(url).content.decode()
+                inicio = pagina.index(self.MARCA)
+                self.assertLess(inicio, pagina.index("</head>"))
+                self.assertLess(inicio, pagina.index("onclick="))
+
+    def test_mostrar_mas_esta_en_un_solo_lugar(self):
+        """Estaba en index.js y otra vez en modern-effects.js, y las dos llegaban tarde."""
+
+        js = pathlib.Path(settings.BASE_DIR) / "catus" / "static" / "js"
+        for archivo in ("index.js", "modern-effects.js"):
+            self.assertNotIn("showMore", (js / archivo).read_text(encoding="utf-8"), archivo)
+        base = (pathlib.Path(settings.BASE_DIR) / "catus" / "templates" / "base.html").read_text(encoding="utf-8")
+        self.assertEqual(base.count("function showMore("), 1)

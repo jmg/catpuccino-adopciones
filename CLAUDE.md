@@ -52,7 +52,8 @@ used to break and for whom. When touching that code, keep the assertion.
 `jstests/` runs the real JS and CSS in Chromium (Playwright, desktop and iPhone profiles)
 against copied HTML harnesses in `jstests/fixtures/`: the crop selector, the save guard, the
 homepage carousels and sort (`portada.spec.js`), the zone suggestions (`buscador.spec.js`),
-the search and filters (`filtros.spec.js`) and "Mostrar más" (`mostrar-mas.spec.js`). If
+the search and filters (`filtros.spec.js`), "Mostrar más" (`mostrar-mas.spec.js`) and taps that
+come before the page's scripts (`toque-temprano.spec.js`, on the head script of `base.html`). If
 `card.html` or `home/index.html` change their ids, classes or `data-*`, update the harnesses.
 `formulario.spec.js` and `formulario-fotos.spec.js` are apart (`npm run test:formulario`): they
 run the pre-adoption page as a test Django serves it, in WebKit and Chromium.
@@ -639,6 +640,17 @@ params such as `fbclid`; a link with them opens already filtered. "Mostrar más"
 `revisarMostrarMas()` only for visible cards, again from `paginar()` and from a
 `ResizeObserver`: deciding once on load, when cards 11+ are hidden and measure 0, left every
 card revealed by "Cargar más" or a search clipped with no way to open it.
+
+**A tap before the scripts load is not lost** (`<script id="antes-de-cargar">` in the head of
+`base.html`). Buttons call `onclick="algo()"`, and those functions come with the scripts at the end
+of the page, which on a bad connection took over 30 s in Instagram's browser: "Ya se adoptó" in the
+panel and "Mostrar más" on the cards answered "is not defined" and did nothing. `showMore` lives
+only there, without jQuery, so it works at once. Any other tap on an `onclick` whose function is
+not there yet, while the document is loading, is held (the button gets `aria-busy` and
+`.esperando-la-pagina`) and done once the scripts are in; tapping the same thing twice does it
+once. If one of the site's own scripts failed to load nothing is replayed, so the panel never
+marks an adoption without its dialog; after loading nothing is held, and a function that never
+came still throws, for Jentry. Keep that block free of Django syntax: the jstests load it as is.
 
 Titles, buttons, fields and dialogs are the site's, not each page's. The panel, the animal
 form, the contract and the form page used to redefine them (violet centred titles with a

@@ -197,7 +197,16 @@ Además del recorte, acá se prueba el JS de la portada (`catus/static/js/index.
   que aparecen después de "Cargar más" o de una búsqueda tengan su "Mostrar más". Con el
   JS de antes (medir una sola vez, al cargar) fallan los 6 tests de tarjetas que aparecen
   después, en los dos perfiles: la 17 arranca oculta también en la compu, donde el CSS
-  oculta recién de la 16 en adelante.
+  oculta recién de la 16 en adelante. `showMore()` no está en `index.js`: es del script del
+  head de `base.html`, y el harness lo carga de `/template-js/base.js`.
+- `toque-temprano.spec.js` (`harness-toque-temprano.html` y `panel-demorado.js`, que el test
+  demora): un toque antes de que lleguen los scripts del final de la página. "Ya se adoptó"
+  se hace al llegar, una sola vez aunque se toque varias; "Mostrar más" anda de entrada; si
+  el script no llega no se hace nada, y una función que no existe sigue dando su error. El
+  script es el `<script id="antes-de-cargar">` de `catus/templates/base.html`, que
+  `server.js` recorta del template (`jsDeLaBase()`, en `template-js.js`). Con ese bloque vacío
+  fallan 7 de los 11 tests, en cada perfil: los 6 que tocan antes de que llegue el script y
+  el de "Mostrar más" de `mostrar-mas.spec.js`.
 
 ## El formulario de pre-adopción
 
