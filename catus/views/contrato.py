@@ -1,10 +1,9 @@
 import html
-import json
 import uuid
 import os.path
 from django.views.generic import TemplateView
 from django.core import signing
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 
 from catus.models import Contrato, Animal, EstadoFormulario, ContratoPersona
@@ -195,7 +194,7 @@ class EditView(TemplateView):
             if self.is_persona and contrato.contrato_aceptado:
                 post_context["status"] = "success"
                 post_context["contrato_url"], _, _ = generate_contrato_pdf(contrato)
-                return HttpResponse(json.dumps(post_context))
+                return JsonResponse(post_context)
 
             if not self.is_persona:
                 contrato_form = ContratoForm(self.request.POST, instance=contrato)
@@ -215,7 +214,7 @@ class EditView(TemplateView):
                     if not email:
                         post_context["status"] = "fail"
                         post_context["errors"] = "El contrato se guardó, pero el formulario no tiene un mail válido del adoptante: no se envió nada."
-                        return HttpResponse(json.dumps(post_context))
+                        return JsonResponse(post_context)
 
                     subject = " ".join((self.request.POST.get("subject") or "").split())[:200] \
                         or "Catpuccino Adopciones - Contrato de adopción responsable"
@@ -247,12 +246,13 @@ class EditView(TemplateView):
                     #Dos POST que llegan juntos pasan los dos el chequeo de arriba: lo acepta
                     #el que gana este UPDATE, y solo ese manda los mails y marca el animal.
                     if not Contrato.objects.filter(id=contrato.id, contrato_aceptado=False).update(contrato_aceptado=True):
-                        return HttpResponse(json.dumps(post_context))
+                        return JsonResponse(post_context)
                     contrato.contrato_aceptado = True
 
                     #Email para el encargado de la adopción
                     subject = "Contrato de adopción responsable completado para: {}".format(gato)
-                    content = "{} ha completado el contrato de adopción responsable usando la web de Catpuccino Adopciones.".format(contrato.adoptante.persona_nombre)
+                    content = "{} ha completado el contrato de adopción responsable usando la web de Catpuccino Adopciones.".format(
+                        html.escape(contrato.adoptante.persona_nombre or ""))
 
                     file = {
                         "name": pdf_name,
@@ -318,7 +318,7 @@ class EditView(TemplateView):
                 post_context["errors"] = "{}".format(contrato_form.errors)
                 post_context["status"] = "fail"
 
-            return HttpResponse(json.dumps(post_context))
+            return JsonResponse(post_context)
 
     def get(self, *args, **kwargs):
 

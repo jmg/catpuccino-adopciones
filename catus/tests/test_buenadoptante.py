@@ -312,7 +312,8 @@ class NombreYApellidoTest(TestCase):
 
         for nombre, valido in (("Ana Pérez", True), ("María José Pérez", True), ("Ña Ñu", True), ("  ana   pérez ", True),
                                ("Lu", False), ("", False), (None, False), ("Ana 1234", False),
-                               ("ana@ejemplo.test", False), ("Ana ana@ejemplo.test", False), ("11 4000-7001", False)):
+                               ("ana@ejemplo.test", False), ("Ana ana@ejemplo.test", False), ("11 4000-7001", False),
+                               ("Ana <b>Pérez</b>", False), ("Ana > Pérez", False)):
             with self.subTest(nombre=nombre):
                 self.assertEqual(es_nombre_y_apellido(nombre), valido)
 

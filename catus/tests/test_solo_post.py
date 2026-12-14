@@ -11,7 +11,6 @@ se rompía era justamente lo que arma django_conventions al registrar las rutas.
 """
 import importlib
 import inspect
-import json
 import pkgutil
 import shutil
 import tempfile
@@ -223,8 +222,8 @@ class PostEnUrlsSoloPostTest(SoloPostTestCase):
             response = self.client.post("/animal/photos/", {"animal_id": self.animal.id})
 
         self.assertEqual(response.status_code, 200)
-        #json_response() no le pone Content-Type, así que response.json() no lo lee
-        self.assertEqual(json.loads(response.content)["photos_count"], 1)
+        self.assertEqual(response["Content-Type"], "application/json")
+        self.assertEqual(response.json()["photos_count"], 1)
 
     def test_un_anonimo_sigue_sin_poder_usar_las_herramientas(self):
 

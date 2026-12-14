@@ -1,9 +1,8 @@
-import json
 from django.views.generic import TemplateView
 from django.shortcuts import redirect
 from django.contrib.auth.mixins import UserPassesTestMixin
 from catus.models import Animal
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from catus.services.utils.render import render
 from catus.services.base import BaseService
 
@@ -76,7 +75,7 @@ class BaseView(TemplateView):
 
     def json_response(self, data):
 
-        return HttpResponse(json.dumps(data))
+        return JsonResponse(data)
 
     def render(self, template, data):
 

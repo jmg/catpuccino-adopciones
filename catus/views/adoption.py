@@ -52,11 +52,11 @@ MENSAJE_NOMBRE = "Poné tu nombre y apellido, por ejemplo: Ana Pérez."
 
 
 def es_nombre_y_apellido(texto):
-    """Al menos dos palabras con letras, y que no sea un mail."""
+    """Al menos dos palabras con letras, y que no sea un mail ni tenga < o >."""
 
     texto = texto or ""
     palabras = [p for p in texto.split() if re.search(r"[^\W\d_]", p)]
-    return len(palabras) >= 2 and "@" not in texto
+    return len(palabras) >= 2 and not re.search(r"[@<>]", texto)
 
 
 class ListView(BaseView):
@@ -87,8 +87,7 @@ class AnimalDisponibleView(BaseView):
     y en ese rato el animal se puede reservar.
 
     Es abierta como el formulario. Solo lee, y no nombra a un animal sin aprobar: los ids son
-    correlativos. JsonResponse y no json_response(): el nombre lo escribe el rescatista, y
-    json_response() contesta text/html."""
+    correlativos."""
 
     url = r"^pre-adopcion/disponible/$"
 

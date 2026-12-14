@@ -64,6 +64,7 @@ class ContratoUnaSolaVezTest(TestCase):
         import json
 
         response, mails = self.aceptar()
+        self.assertEqual(response["Content-Type"], "application/json")
         self.assertEqual(json.loads(response.content)["status"], "success")
         self.assertEqual(mails.call_count, 2, "el primer aceptar tiene que avisar al rescatista y al adoptante")
 

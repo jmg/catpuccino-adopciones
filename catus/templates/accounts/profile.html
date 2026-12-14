@@ -1375,10 +1375,10 @@ function saveProfile(form) {
         contentType: false,
         cache: false,
         processData: false,
+        dataType: "json",
         success: function(response) {
             hideLoadingBtn();
 
-            var response = JSON.parse(response);
             if (response.status == "failure") {
                 for (var error in response.errors) {
                     $.alert(response.errors[error][0]);

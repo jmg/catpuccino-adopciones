@@ -1681,12 +1681,12 @@
 
     {# El por qué está en views/adoption.py (MENSAJE_NOMBRE). Este script sale también en la página de formulario frenado, que no tiene que nombrar a nadie. #}
     // Lo mismo que es_nombre_y_apellido (views/adoption.py): al menos dos palabras con
-    // letras y que no sea un mail.
+    // letras, que no sea un mail y que no tenga < ni >.
     function esNombreYApellido(texto) {
         var palabras = $.trim(texto || "").split(/\s+/).filter(function (p) {
             return /[A-Za-zÀ-ɏ]/.test(p);
         });
-        return palabras.length >= 2 && (texto || "").indexOf("@") === -1;
+        return palabras.length >= 2 && !/[@<>]/.test(texto || "");
     }
 
     function prepareSubmit(form) {
