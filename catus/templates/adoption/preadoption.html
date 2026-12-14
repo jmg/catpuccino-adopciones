@@ -882,17 +882,27 @@
         });
 
         {% if is_post and success or is_post and bloqueado %}
+            // Una sola vez por envío: esta página se puede recargar, y clearForm() borra también
+            // lo que la persona ya esté contestando para otro animal.
+            var envio = "{{ envio|default:""|escapejs }}";
+            var yaSeBorro = false;
             try {
-                clearForm();
+                yaSeBorro = envio !== "" && localStorage.getItem("catpuccino-ultimo-envio") === envio;
             } catch(e) {}
-            {% if link_postularme %}
-            // Después de clearForm(), que borra todo: el link privado para postularse a otro
-            // animal con estas respuestas, para ofrecerlo en el formulario del próximo que
-            // mire (aviso-postularme). Es un link, no las respuestas.
-            try {
-                localStorage.setItem("catpuccino-postularme-{{animal_type}}", JSON.stringify({link: "{{ link_postularme|escapejs }}", cuando: Date.now()}));
-            } catch(e) {}
-            {% endif %}
+            if (!yaSeBorro) {
+                try {
+                    clearForm();
+                    localStorage.setItem("catpuccino-ultimo-envio", envio);
+                } catch(e) {}
+                {% if link_postularme %}
+                // Después de clearForm(), que borra todo: el link privado para postularse a otro
+                // animal con estas respuestas, para ofrecerlo en el formulario del próximo que
+                // mire (aviso-postularme). Es un link, no las respuestas.
+                try {
+                    localStorage.setItem("catpuccino-postularme-{{animal_type}}", JSON.stringify({link: "{{ link_postularme|escapejs }}", cuando: Date.now()}));
+                } catch(e) {}
+                {% endif %}
+            }
             {% else %}
             try {
                 formToLocalStorage();

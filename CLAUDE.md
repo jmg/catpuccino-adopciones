@@ -224,6 +224,17 @@ still arrives, `_elegido_que_ya_no_esta` answers that the animal is gone, with a
 another. It used to say "Faltó completar algo, envialo de nuevo": on 2026-12-13 over 40 people
 got that for one dog, and some uploaded their photos again for nothing.
 
+**A stored form answers with a redirect** to `/pre-adopcion/enviado/`
+(`FormularioEnviadoView`), never with the page itself: "Recibimos tu formulario" used to be the
+response to the POST, so reloading it, or the phone doing it on coming back from another app,
+sent the form again. It went in twice, or arrived with empty photos and the person read "No
+pudimos recibir tu formulario" about a form that was in. The page only reads. Which form it was
+travels in a signed cookie, not in the URL, because the page carries the private
+`/postularme/<token>/` link; without the cookie it goes to the homepage. The one BuenAdoptante
+stopped and the honeypot's redirect too. `clearForm()` there empties the whole localStorage, so
+it runs once per submission (`envio`), or a reload would wipe the answers of the next form. Only
+a POST that stored nothing answers 200.
+
 **The form's funnel** (`services/embudo.py`, `PasoFormulario`, `/tools/embudo/`): daily
 counters per species and step, no cookies and nothing about anyone. The browser sends
 opened / accepted the requirements / started / tried with missing answers / sent, once per tab,

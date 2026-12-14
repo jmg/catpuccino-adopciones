@@ -146,7 +146,7 @@ class EnvioDelFormularioTest(TestCase):
                                    "Email": "ana@ejemplo.test"}.get(etiqueta, "una respuesta")
 
         with CaptureQueriesContext(connection) as consultas:
-            respuesta = self.client.post("/pre-adopcion/?id={}".format(self.animal.id), valores, HTTP_X_FORWARDED_FOR=visitante)
+            respuesta = self.client.post("/pre-adopcion/?id={}".format(self.animal.id), valores, HTTP_X_FORWARDED_FOR=visitante, follow=True)
 
         self.assertContains(respuesta, "Recibido, gracias")
         return consultas

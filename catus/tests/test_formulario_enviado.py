@@ -10,13 +10,14 @@ import re
 from unittest import mock
 
 from django.contrib.auth.models import AnonymousUser
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.template.loader import render_to_string
 from django.test import RequestFactory, TestCase, override_settings
 
 from forms_builder.forms.models import Form
 
-from catus.models import EstadoFormulario
+from catus.models import EstadoFormulario, PasoFormulario
 from catus.test_login_throttle import fake_memcached
 from catus.tests.factories import make_animal, make_field, make_user
 from catus.views import adoption
@@ -24,8 +25,7 @@ from catus.views import adoption
 LIMITE = re.compile(r"if \(total > (\S*?)\) \{")
 
 
-@override_settings(ENV="TEST", SEND_MAIL="sitio@catpuccino.test")
-class PaginaDeFormularioEnviadoTest(TestCase):
+class FormulariosDePreadopcion:
 
     def setUp(self):
         patcher = fake_memcached()
@@ -52,7 +52,7 @@ class PaginaDeFormularioEnviadoTest(TestCase):
         }
         return {"form": form, "campos": campos, "animal": animal}
 
-    def enviar(self, url, sin_nombre=False, **extra):
+    def enviar(self, url, sin_nombre=False, follow=True, **extra):
 
         datos = self.forms[url]
         campos = datos["campos"]
@@ -64,7 +64,8 @@ class PaginaDeFormularioEnviadoTest(TestCase):
             post[campos["nombre"].slug] = "Ana Gómez"
         post.update(extra)
 
-        return self.client.post("{}?id={}".format(url, datos["animal"].id), post, HTTP_X_FORWARDED_FOR="190.2.3.4")
+        return self.client.post("{}?id={}".format(url, datos["animal"].id), post,
+                                HTTP_X_FORWARDED_FOR="190.2.3.4", follow=follow)
 
     def assertScriptValido(self, response):
         """El límite que escribe el template es un número: sin él, el script no compila."""
@@ -78,6 +79,10 @@ class PaginaDeFormularioEnviadoTest(TestCase):
         self.assertEqual(int(limite.group(1)), adoption.FORM_MAX_BYTES)
         self.assertIn('form.elements["{}"]'.format(adoption.HONEYPOT_FIELD), pagina)
         return pagina
+
+
+@override_settings(ENV="TEST", SEND_MAIL="sitio@catpuccino.test")
+class PaginaDeFormularioEnviadoTest(FormulariosDePreadopcion, TestCase):
 
     def test_envio_exitoso_borra_las_respuestas_guardadas(self):
 
@@ -146,6 +151,91 @@ class PaginaDeFormularioEnviadoTest(TestCase):
                 self.assertIn("Recibido, gracias", pagina)
 
         self.assertEqual(EstadoFormulario.objects.count(), 0)
+
+
+@override_settings(ENV="TEST", SEND_MAIL="sitio@catpuccino.test")
+class RecargarFormularioEnviadoTest(FormulariosDePreadopcion, TestCase):
+    """"Recibimos tu formulario" era la respuesta al POST: recargarla lo mandaba otra vez. El
+    13/12/2026 una persona recargó, las fotos viajaron vacías y leyó "No pudimos recibir tu
+    formulario" 46 segundos después de que el suyo entrara. Con el navegador de verdad, en
+    jstests/formulario.spec.js."""
+
+    ENVIO = re.compile(r'var envio = "(\w+)";')
+
+    def test_el_envio_redirige_sin_nada_privado_en_la_direccion(self):
+
+        for url in self.forms:
+            with self.subTest(url=url):
+                response = self.enviar(url, follow=False)
+
+                self.assertRedirects(response, "/pre-adopcion/enviado/", fetch_redirect_response=False)
+                cookie = response.cookies[adoption.COOKIE_ENVIADO]
+                self.assertTrue(cookie["httponly"])
+                self.assertEqual((cookie["samesite"], cookie["path"]), ("Lax", "/pre-adopcion/enviado/"))
+
+    def test_la_cookie_viaja_solo_por_https_como_la_de_la_sesion(self):
+
+        with override_settings(SESSION_COOKIE_SECURE=True):
+            response = self.enviar("/pre-adopcion/", follow=False)
+        self.assertTrue(response.cookies[adoption.COOKIE_ENVIADO]["secure"])
+
+    def test_recargar_muestra_lo_mismo_y_no_manda_nada(self):
+
+        for url, nombre in (("/pre-adopcion/", "Michi"), ("/pre-adopcion/perros/", "Firulais")):
+            with self.subTest(url=url):
+                primera = self.enviar(url).content.decode()
+                formularios, mails = EstadoFormulario.objects.count(), len(mail.outbox)
+
+                for _ in range(3):
+                    response = self.client.get("/pre-adopcion/enviado/")
+                    pagina = self.assertScriptValido(response)
+                    self.assertIn("para adoptar a <b>{}</b>".format(nombre), pagina)
+                    self.assertIn("Recibido, gracias", pagina)
+                    self.assertIn("Postularme a otro animal", pagina)
+                    self.assertIn("no-store", response["Cache-Control"])
+                    #el mismo envío: el script no vuelve a borrar lo que haya en el navegador
+                    self.assertEqual(self.ENVIO.search(pagina).group(1), self.ENVIO.search(primera).group(1))
+
+                self.assertEqual(EstadoFormulario.objects.count(), formularios)
+                self.assertEqual(len(mail.outbox), mails)
+
+        self.assertEqual({p.especie: p.n for p in PasoFormulario.objects.filter(paso="enviado")}, {"G": 1, "P": 1})
+        self.assertFalse(PasoFormulario.objects.exclude(paso="enviado").exists())
+
+    def test_cada_envio_borra_las_respuestas_del_suyo(self):
+
+        envios = {self.ENVIO.search(self.enviar("/pre-adopcion/").content.decode()).group(1) for _ in range(2)}
+        self.assertEqual(len(envios), 2)
+
+    def test_sin_un_envio_va_a_la_portada(self):
+        """Ni "Recibimos" ni "No pudimos": no hay ningún envío del que hablar."""
+
+        self.assertRedirects(self.client.get("/pre-adopcion/enviado/"), "/", fetch_redirect_response=False)
+
+        self.enviar("/pre-adopcion/")
+        self.client.cookies[adoption.COOKIE_ENVIADO] = "gato.1.abc:otra:firma"
+        self.assertRedirects(self.client.get("/pre-adopcion/enviado/"), "/", fetch_redirect_response=False)
+
+    def test_si_el_formulario_ya_no_existe_sigue_diciendo_que_llego(self):
+
+        self.enviar("/pre-adopcion/")
+        EstadoFormulario.objects.all().delete()
+
+        pagina = self.client.get("/pre-adopcion/enviado/").content.decode()
+        self.assertIn("Recibimos tu formulario", pagina)
+        self.assertNotIn("Postularme a otro animal", pagina)
+
+    def test_un_bot_recibe_la_misma_respuesta_que_una_persona(self):
+
+        bot = self.enviar("/pre-adopcion/", follow=False, **{adoption.HONEYPOT_FIELD: "https://spam.example"})
+        persona = self.enviar("/pre-adopcion/", follow=False)
+
+        self.assertEqual((bot.status_code, bot["Location"]), (persona.status_code, persona["Location"]))
+        self.assertEqual(set(bot.cookies), set(persona.cookies))
+
+    def test_solo_se_lee(self):
+
+        self.assertEqual(self.client.post("/pre-adopcion/enviado/").status_code, 405)
 
 
 class TemplateSinLimiteTest(TestCase):

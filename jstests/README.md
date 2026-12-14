@@ -207,6 +207,9 @@ tipo de formulario, las cookies). Cubre "Aceptar" con `index.js` o jQuery sin ba
 pasa al tocar "Enviar" cuando el animal ya no está en adopción. Con el template de antes fallan
 6 de los 16 tests.
 
+También que recargar "Recibimos tu formulario" no lo manda de nuevo ni borra lo que se esté
+contestando para otro animal.
+
 `formulario-fotos.spec.js` prueba, en la misma página, que las fotos se achican en el celular
 (`catus/static/js/achicar-fotos.js`). Comprobado sacando cada protección:
 

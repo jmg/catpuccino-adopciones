@@ -148,7 +148,7 @@ class FormularioPreAdopcionConFotoTest(TestCase):
             self.photo_field.slug: upload,
         })
 
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, "/pre-adopcion/enviado/")
         entry = FieldEntry.objects.get(field_id=self.photo_field.id)
         self.assertRegex(entry.value, r"^forms/[0-9a-f-]{36}/IMG_1234\.jpg$")  # mismo nombre
         with open(f"{self.media}/{entry.value}", "rb") as stored:

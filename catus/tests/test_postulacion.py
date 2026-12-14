@@ -364,7 +364,7 @@ class LinkAlEnviarElFormularioTest(TestCase):
         }
         post.update(extra)
         with mock.patch("catus.views.adoption.send_html_email") as mails:
-            respuesta = self.client.post("/pre-adopcion/?id={}".format(self.michi.id), post, HTTP_X_FORWARDED_FOR=VISITANTE)
+            respuesta = self.client.post("/pre-adopcion/?id={}".format(self.michi.id), post, HTTP_X_FORWARDED_FOR=VISITANTE, follow=True)
         return respuesta.content.decode(), mails
 
     def test_la_pagina_de_enviado_y_el_mail_traen_el_link(self):

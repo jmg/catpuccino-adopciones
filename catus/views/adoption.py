@@ -4,6 +4,7 @@ import json
 import logging
 import random
 import re
+import secrets
 import uuid
 from forms_builder.forms import fields as campos_forms_builder
 from forms_builder.forms.forms import FormForForm
@@ -22,6 +23,7 @@ from catus.views.contrato import mail_del_adoptante
 from django.template import Context
 from django.conf import settings
 from django.http import HttpResponseNotAllowed, JsonResponse
+from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
@@ -35,6 +37,12 @@ FORM_MAX_BYTES = 40 * 1024 * 1024
 FORM_MAX_PER_HOUR = 10          # per address: someone can apply for several animals
 RECEIPTS_MAX_PER_DAY = 5        # per mailbox: the receipt goes to whatever was typed
 HONEYPOT_FIELD = "sitio_web"    # hidden from people, see preadoption.html
+
+#la página de "formulario enviado" (FormularioEnviadoView) y la cookie firmada que le dice cuál
+URL_ENVIADO = "/pre-adopcion/enviado/"
+COOKIE_ENVIADO = "formulario-enviado"
+#lo mismo que el aviso "Ya completaste este formulario" de preadoption.html
+COOKIE_ENVIADO_SEGUNDOS = 14 * 24 * 60 * 60
 logger = logging.getLogger(__name__)
 
 #BuenAdoptante rechaza la consulta entera si el nombre es una sola palabra, un mail o un
@@ -196,17 +204,42 @@ class PreAdoptionView(BaseView):
         }
 
     def _post_response(self, context):
+        """La respuesta a un envío que no se guardó: dice por qué, en la misma página."""
 
         context.update(self._script_context())
-        #el embudo (services/embudo.py): cómo terminó el envío. El honeypot (bots) no cuenta.
-        if self.form_type == "preadoption" and not context.get("es_bot"):
-            if context.get("success"):
-                embudo.contar(self.animal_type, "enviado")
-            elif context.get("bloqueado"):
-                embudo.contar(self.animal_type, "frenado")
-            else:
-                embudo.contar(self.animal_type, "rechazado")
+        self._contar("rechazado")
         return BaseView.render_to_response(self, context)
+
+    def _contar(self, paso):
+        """El embudo (services/embudo.py): cómo terminó el envío."""
+
+        if self.form_type == "preadoption":
+            embudo.contar(self.animal_type, paso)
+
+    def _redirigir_a_enviado(self, estado=None):
+        """La respuesta a un envío que ya se guardó: redirigir, para que recargar la página no
+        lo mande de nuevo.
+
+        Antes "Recibimos tu formulario" era la respuesta al POST. Recargarla, o que el celular
+        la recargue solo al volver de otra aplicación, repetía el envío: entraba dos veces, o
+        llegaba con las fotos vacías y la persona leía "No pudimos recibir tu formulario" con
+        el suyo ya guardado (13/12/2026).
+
+        Cuál fue viaja en una cookie firmada y no en la dirección: la página tiene el link
+        privado para postularse a otro (services/postulacion.py), y las direcciones quedan en
+        el historial y en los logs. Quien llega hasta acá acepta cookies: sin la del CSRF el
+        envío no pasa. Sin estado es un bot (honeypot), que tiene que ver lo mismo que todos.
+        """
+
+        respuesta = redirect(URL_ENVIADO)
+        respuesta.set_signed_cookie(
+            COOKIE_ENVIADO,
+            #el último dato distingue un envío de otro, para preadoption.html (clearForm)
+            "{}.{}.{}".format(self.animal_type, estado.id if estado is not None else 0, secrets.token_hex(8)),
+            salt=COOKIE_ENVIADO, max_age=COOKIE_ENVIADO_SEGUNDOS, path=URL_ENVIADO,
+            secure=settings.SESSION_COOKIE_SECURE, httponly=True, samesite="Lax",
+        )
+        return respuesta
 
     def _get_form(self):
 
@@ -291,7 +324,7 @@ class PreAdoptionView(BaseView):
 
         # To a bot it looks like any other submission: nothing is stored or mailed.
         if self.request.POST.get(HONEYPOT_FIELD):
-            return self._post_response({"form": form, "is_post": True, "success": True, "es_bot": True})
+            return self._redirigir_a_enviado()
 
         rejected = self._rejected()
         if rejected:
@@ -375,20 +408,14 @@ class PreAdoptionView(BaseView):
                 estado.estado = "B"
                 estado.save(update_fields=["estado"])
                 self.avisar_bloqueo(estado, actividad, animal_name)
-                response_context["success"] = False
-                response_context["bloqueado"] = True
-                return self._post_response(response_context)
+                self._contar("frenado")
+                return self._redirigir_a_enviado(estado)
             #si BuenAdoptante ya la conocía, aviso aparte para seguir cómo matchea
             BuenAdoptanteService().avisar_coincidencia(actividad)
 
         self.send_email(form_entry, form_for_form, animal_name, estado)
-        response_context["success"] = True
-        #para decir en "formulario enviado" a qué animal fue
-        response_context["animal_enviado"] = animal
-        #y para postularse a otro con las mismas respuestas (services/postulacion.py)
-        response_context["link_postularme"] = postulacion.link(estado)
-        response_context["animal_type"] = self.animal_type
-        return self._post_response(response_context)
+        self._contar("enviado")
+        return self._redirigir_a_enviado(estado)
 
     def avisar_bloqueo(self, estado, actividad, animal_name):
         """Al equipo, no al rescatista: el formulario frenado lo revisa el equipo. Lleva el
@@ -564,3 +591,44 @@ class PreAdoptionPerrosView(PreAdoptionView):
     form_slug = "formulario-de-pre-adopcion-para-perros"
     form_index = 3
 
+
+@method_decorator(never_cache, name="dispatch")
+class FormularioEnviadoView(BaseView):
+    """"Recibimos tu formulario", o que no se pudo si BuenAdoptante lo frenó. Acá redirige
+    PreAdoptionView.post (ver _redirigir_a_enviado): solo lee, así que se puede recargar.
+
+    Sin la cookie (venció, o alguien escribió la dirección) va a la portada: no hay ningún
+    envío del que hablar, y no se puede decir que llegó ni que falló."""
+
+    url = r"^pre-adopcion/enviado/$"
+    template_name = "adoption/preadoption.html"
+
+    def get(self, request, *args, **kwargs):
+
+        cookie = request.get_signed_cookie(
+            COOKIE_ENVIADO, default=None, salt=COOKIE_ENVIADO, max_age=COOKIE_ENVIADO_SEGUNDOS)
+        if cookie is None:
+            return redirect("/")
+
+        animal_type, estado_id, envio = cookie.split(".")
+        estado = EstadoFormulario.objects.filter(id=estado_id).select_related("gato", "copiado_de").first()
+        bloqueado = estado is not None and estado.estado == "B"
+
+        vista = PreAdoptionPerrosView() if animal_type == "perro" else PreAdoptionView()
+        context = {
+            "form": vista._get_form(),
+            "is_post": True,
+            "success": not bloqueado,
+            "bloqueado": bloqueado,
+            "animal_type": animal_type,
+            "envio": envio,
+        }
+        if not bloqueado:
+            #a qué animal fue, y para postularse a otro con las mismas respuestas
+            context["animal_enviado"] = estado.gato if estado is not None else None
+            context["link_postularme"] = postulacion.link(estado)
+        context.update(vista._script_context())
+        return self.render_to_response(context)
+
+    def post(self, *args, **kwargs):
+        return HttpResponseNotAllowed(["GET"])

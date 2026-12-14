@@ -182,6 +182,46 @@ test.describe("al enviar", () => {
         await expect(page.locator(".envio-titulo")).toContainText("Toby");
     });
 
+    // El 13/12/2026 una persona recargó "Recibimos tu formulario": el navegador lo mandó otra
+    // vez, sin las fotos, y la página le contestó "No pudimos recibir tu formulario".
+    test("recargar \"Recibimos tu formulario\" no lo manda otra vez", async ({page}) => {
+        const envios = [];
+        page.on("request", (r) => { if (r.method() === "POST" && r.url().includes(PAGINA)) { envios.push(r.url()); } });
+        page.on("dialog", (d) => d.accept());
+        await abrirYCompletar(page, TOBY);
+        await enviar(page);
+        await expect(page.locator(".envio-titulo")).toContainText("Toby", {timeout: 20000});
+        const postularme = page.getByRole("link", {name: "Postularme a otro animal"});
+        await expect(postularme).toBeVisible();
+
+        for (let i = 0; i < 2; i++) {
+            await page.reload();
+            await expect(page.locator(".envio-titulo")).toContainText("Recibimos tu formulario");
+            await expect(page.locator(".envio-titulo")).toContainText("Toby");
+            await expect(postularme).toBeVisible();
+        }
+        expect(envios).toHaveLength(1);
+    });
+
+    test("esa página borra las respuestas una vez, y recargarla no toca las del próximo formulario", async ({page, context}) => {
+        const nombre = (p) => p.locator("#id_nombre_y_apellido");
+        await abrirYCompletar(page, TOBY);
+        await nombre(page).press("End");  // con el keyup queda guardada en el navegador
+        await enviar(page);
+        await expect(page.locator(".envio-titulo")).toContainText("Toby", {timeout: 20000});
+
+        const otra = await context.newPage();
+        await otra.goto(PAGINA + "?id=" + RUFFINO);
+        await expect(nombre(otra)).toHaveValue("");
+        await expect(otra.locator("#aviso-postularme")).toBeVisible();
+        await nombre(otra).pressSequentially("Ana Pérez");
+
+        await page.reload();
+        await expect(page.locator(".envio-titulo")).toContainText("Toby");
+        await otra.reload();
+        await expect(nombre(otra)).toHaveValue("Ana Pérez");
+    });
+
     test("volver atrás no deja el botón trabado en \"Enviando los datos...\"", async ({page}) => {
         await contarEnvios(page);
         await abrirYCompletar(page, RUFFINO);

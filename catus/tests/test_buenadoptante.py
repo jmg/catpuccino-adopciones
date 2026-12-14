@@ -76,7 +76,7 @@ class FormularioDePreadopcion:
             self.campos["instagram"].slug: instagram,
             self.campos["motivo"].slug: "Porque me encantan los gatos",
         }
-        return self.client.post("/pre-adopcion/?id={}".format(self.gato.id), post, HTTP_X_FORWARDED_FOR="190.2.3.4")
+        return self.client.post("/pre-adopcion/?id={}".format(self.gato.id), post, HTTP_X_FORWARDED_FOR="190.2.3.4", follow=True)
 
 
 @override_settings(**ACTIVO)
@@ -115,6 +115,23 @@ class EnvioDelFormularioTest(FormularioDePreadopcion, TestCase):
         actividad = ActividadBuenAdoptante.objects.get()
         self.assertTrue(actividad.bloqueo)
         self.assertEqual(actividad.nivel, 1)
+
+    def test_recargar_la_pagina_de_frenado_no_lo_manda_de_nuevo(self):
+        """Cada envío repetido era otra consulta a BuenAdoptante y otro aviso al equipo."""
+
+        response, post, mails = self.enviar_con(respuesta_api(nivel=1))
+        self.assertEqual(post.call_count, 1)
+
+        with mock.patch("catus.services.buenadoptante.requests.post") as post, \
+                mock.patch("catus.views.adoption.send_html_email") as mails:
+            pagina = self.client.get(response.redirect_chain[-1][0]).content.decode()
+
+        self.assertIn("No pudimos recibir tu formulario", pagina)
+        self.assertNotIn("BuenAdoptante", pagina)
+        self.assertNotIn(self.gato.nombre, pagina)
+        self.assertNotIn("/postularme/", pagina)
+        self.assertFalse(post.called or mails.called)
+        self.assertEqual(EstadoFormulario.objects.count(), 1)
 
     def test_un_adoptante_malo_tambien_se_frena(self):
 

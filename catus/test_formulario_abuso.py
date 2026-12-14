@@ -59,7 +59,7 @@ class AdoptionFormAbuseTest(TestCase):
         for field in self.photo_fields:
             data[field.slug] = SimpleUploadedFile("foto.jpg", b"x" * photo_size, content_type="image/jpeg")
         data.update(extra)
-        return self.client.post("/pre-adopcion/?id={}".format(self.animal.id), data, HTTP_X_FORWARDED_FOR=forwarded)
+        return self.client.post("/pre-adopcion/?id={}".format(self.animal.id), data, HTTP_X_FORWARDED_FOR=forwarded, follow=True)
 
     def stored(self):
         from catus.models import EstadoFormulario

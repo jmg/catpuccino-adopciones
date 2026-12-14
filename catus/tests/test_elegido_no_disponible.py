@@ -64,7 +64,7 @@ class ReservadoMientrasCompletabaTest(TestCase):
         campos = self.campos[url]
         datos = {"animal": str(getattr(animal, "id", animal)), "nombre": "Ana Gómez", "email": "ana@ejemplo.test"}
         datos.update(cambios)
-        return self.client.post(url, {campos[k].slug: v for k, v in datos.items()}, HTTP_X_FORWARDED_FOR="190.2.3.4")
+        return self.client.post(url, {campos[k].slug: v for k, v in datos.items()}, HTTP_X_FORWARDED_FOR="190.2.3.4", follow=True)
 
     def reservar(self, animal):
 
