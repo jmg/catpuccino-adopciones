@@ -159,3 +159,146 @@ class AprobarAnimalesTest(TestCase):
         self.aprobar(Animal.objects.all())
 
         self.assertTrue(Animal.objects.get(nombre="Ya estaba").aprobado)
+
+
+class ListadoEditableTest(TestCase):
+    """El listado de animales se edita ahí mismo, y "Guardar" manda todas las filas como se
+    veían al abrirlo. Lo que cambió mientras tanto (un posteo, una adopción) no se pisa."""
+
+    def setUp(self):
+
+        from django.urls import reverse
+
+        self.client.force_login(make_user(email="equipo@catpuccino.test", is_staff=True, is_superuser=True))
+        self.url = reverse("admin:catus_animal_changelist")
+        self.animal = make_animal(nombre="Ruffino", aprobado=True, cargado_por=make_user())
+        self.otro = make_animal(nombre="Willy", aprobado=True, cargado_por=make_user(email="otra@catpuccino.test"))
+
+    def abrir(self):
+        """Los campos de la página tal como los mandaría el navegador sin tocar nada."""
+
+        from html.parser import HTMLParser
+
+        class Campos(HTMLParser):
+
+            def __init__(self):
+                super().__init__()
+                self.datos, self.select = {}, None
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                nombre = attrs.get("name", "")
+                if tag == "select":
+                    self.select = nombre
+                elif tag == "option" and "selected" in attrs and self.select:
+                    self.datos[self.select] = attrs.get("value", "")
+                elif tag == "input" and "form-" in nombre:
+                    if attrs.get("type") != "checkbox" or "checked" in attrs:
+                        self.datos[nombre] = attrs.get("value", "on")
+
+        campos = Campos()
+        campos.feed(self.client.get(self.url).content.decode())
+        campos.datos["_save"] = "Guardar"
+        campos.datos.pop("action", None)
+        return campos.datos
+
+    def fila(self, datos, animal):
+
+        return next(clave[:-len("-id")] for clave, valor in datos.items()
+                    if clave.startswith("form-") and clave.endswith("-id") and valor == str(animal.id))
+
+    def test_guardar_no_pisa_lo_que_nadie_toco_en_la_pantalla(self):
+
+        datos = self.abrir()
+        Animal.objects.filter(id=self.animal.id).update(estado="A", instagram_publicado=True)
+        datos[self.fila(datos, self.otro) + "-estado"] = "R"
+
+        respuesta = self.client.post(self.url, datos)
+
+        self.assertEqual(respuesta.status_code, 302)
+        self.animal.refresh_from_db()
+        self.otro.refresh_from_db()
+        self.assertEqual((self.animal.estado, self.animal.instagram_publicado), ("A", True))
+        self.assertEqual(self.otro.estado, "R")
+
+    def test_en_la_misma_fila_escribe_solo_el_campo_que_se_cambio(self):
+
+        datos = self.abrir()
+        Animal.objects.filter(id=self.animal.id).update(estado="A")
+        del datos[self.fila(datos, self.animal) + "-aprobado"]
+
+        self.assertEqual(self.client.post(self.url, datos).status_code, 302)
+
+        self.animal.refresh_from_db()
+        self.assertEqual((self.animal.estado, self.animal.aprobado), ("A", False))
+
+    def test_si_cambio_el_mismo_campo_lo_dice_y_no_guarda(self):
+
+        datos = self.abrir()
+        Animal.objects.filter(id=self.animal.id).update(estado="A")
+        datos[self.fila(datos, self.animal) + "-estado"] = "R"
+
+        respuesta = self.client.post(self.url, datos)
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, "Cambió mientras tenías el listado abierto: ahora está en &quot;Adoptado&quot;")
+        self.animal.refresh_from_db()
+        self.assertEqual(self.animal.estado, "A")
+
+        #como dice el aviso: dejándolo como se veía, el resto se guarda
+        datos[self.fila(datos, self.animal) + "-estado"] = "D"
+        datos[self.fila(datos, self.otro) + "-estado"] = "R"
+        self.assertEqual(self.client.post(self.url, datos).status_code, 302)
+        self.animal.refresh_from_db()
+        self.otro.refresh_from_db()
+        self.assertEqual((self.animal.estado, self.otro.estado), ("A", "R"))
+
+    def test_si_los_dos_hicieron_el_mismo_cambio_no_hay_nada_que_avisar(self):
+
+        datos = self.abrir()
+        Animal.objects.filter(id=self.animal.id).update(estado="A")
+        datos[self.fila(datos, self.animal) + "-estado"] = "A"
+
+        self.assertEqual(self.client.post(self.url, datos).status_code, 302)
+
+    def test_una_pagina_vieja_sin_los_valores_que_mostro_no_pisa(self):
+        """La que estaba abierta durante el deploy."""
+
+        datos = {clave: valor for clave, valor in self.abrir().items() if not clave.startswith("initial-")}
+        self.assertEqual(self.client.post(self.url, datos).status_code, 302)
+
+        Animal.objects.filter(id=self.animal.id).update(instagram_publicado=True)
+        respuesta = self.client.post(self.url, datos)
+
+        self.assertContains(respuesta, "Esta página quedó vieja")
+        self.animal.refresh_from_db()
+        self.assertTrue(self.animal.instagram_publicado)
+
+    def test_se_guarda_con_el_listado_mas_largo_que_muestra_el_admin(self):
+        """"Mostrar todo" llega a 200 filas: son más campos que los 1000 que acepta Django."""
+
+        Animal.objects.bulk_create([
+            Animal(nombre="Animal {}".format(i), aprobado=True, instagram_publicado=True,
+                   instagram_listo_para_publicar=True) for i in range(198)])
+        self.url += "?all="
+        datos = self.abrir()
+        self.assertEqual(datos["form-TOTAL_FORMS"], "200")
+        datos[self.fila(datos, self.otro) + "-estado"] = "R"
+        datos["_selected_action"] = list(Animal.objects.values_list("id", flat=True))
+
+        self.assertEqual(self.client.post(self.url, datos).status_code, 302)
+
+        self.otro.refresh_from_db()
+        self.assertEqual(self.otro.estado, "R")
+
+    def test_aprobar_con_el_tilde_sigue_contando_como_una_persona(self):
+
+        nuevo = make_animal(nombre="Nuevo", aprobado=False, cargado_por=make_user(email="nueva@catpuccino.test"))
+        datos = self.abrir()
+        datos[self.fila(datos, nuevo) + "-aprobado"] = "on"
+
+        self.assertEqual(self.client.post(self.url, datos).status_code, 302)
+
+        nuevo.refresh_from_db()
+        self.assertTrue(nuevo.aprobado)
+        self.assertTrue(nuevo.aprobado_por_persona)

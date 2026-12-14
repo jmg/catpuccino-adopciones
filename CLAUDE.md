@@ -135,7 +135,9 @@ walks every view class in `catus/views/*.py` and registers it:
   `home.py::IndexView` → `templates/home/index.html`, `usuario.py::AnimalesView` →
   `templates/usuario/animales.html`.
 
-Only the admin, `forms_builder` (`/forms/`), auth views and media are wired manually. The
+Only the admin, `forms_builder` (`/forms/`), auth views and media are wired manually. The password
+change pages have their own template names (`registration/cambiar_contrasena.html`): Django's default
+ones belong to the admin. The
 admin lives at the URL from config (`ADMIN_URL`), not `/admin/`.
 
 ## Architecture
@@ -295,7 +297,11 @@ an "adoptado" comment when the animal's `estado` changes. Tokens are refreshed b
 `service.facebook` is a `ClienteGraph` (GET without data, POST with data — pyfb's interface,
 which it replaced), and it is what the tests patch. Graph's errors come as `GraphError` with
 Graph's JSON in `.error`; `show_error` turns it into "Error de Instagram <code>/<subcode>: …",
-the prefix the `publish` cron parses for the code.
+the prefix the `publish` cron parses for the code. The token travels in the query string and both
+`requests` and Graph repeat it in their error texts, which end up in the log, Jentry,
+`instagram_error` and the team's mail: `FacebookApiService.pedir` raises the same exception type
+without the URL (and without the original as context), and `GraphError` and the Jentry filter go
+through `catus_project/sentry.py::tapar_claves`.
 
 **The post image** (`ImageService.generate_logo_image`). The photo fills the 1400×1400 square
 and a white card with the name (violet, Open Sans ExtraBold), age · sex and the black logo
@@ -543,6 +549,13 @@ the row's, since a button can't hold another) that opens all the animal's photos
 (two joins multiply each other), and the number of queries is fixed. "Llamadas" is
 `buenadoptante.suma_de_llamadas()`: the API requests, retries included, minus the sends rejected
 here before calling (`SIN_FORMULARIO`, `SIN_PERSONA`) and those refused for the daily limit.
+
+**The admin's animal list is edited in place** (`catus/admin.py::FilaDelListadoForm`), and "Save"
+posts every row as it looked when the page was opened. Each field carries the value that was shown
+(Django's hidden `initial-` inputs): only what the person changed on the screen is written, and a
+field that also changed in the database meanwhile (a cron's post, an adoption) gives an error on its
+row instead of being overwritten. `changed_data` is kept in step because `save_model` reads it. That
+is up to 10 inputs per row, hence `DATA_UPLOAD_MAX_NUMBER_FIELDS`.
 
 **BuenAdoptante's daily limit** (`services/buenadoptante.py`, `SIN_CUPO`). Its API caps queries
 and calls per day (renewed at 00:00 UTC) and answers 429 `daily_…` past that. Such an answer

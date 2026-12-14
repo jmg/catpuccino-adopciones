@@ -1,5 +1,6 @@
 import logging
 
+from django import forms
 from django.contrib import admin
 from django.shortcuts import redirect
 from django.urls import path, reverse, re_path
@@ -22,6 +23,61 @@ class AnimalImageAdmin(admin.StackedInline):
     model = AnimalImage
 
 
+class FilaDelListadoForm(forms.ModelForm):
+    """Cada fila del listado de animales, que se edita ahí mismo.
+
+    "Guardar" manda las 100 filas como se veían al abrir la página, y el listado queda abierto
+    un rato largo: mientras tanto el cron publica en Instagram, vence avisos, y un rescatista
+    marca una adopción. Por eso cada campo viaja con el valor que se mostró (el input
+    "initial-" de Django) y se escribe solo el que la persona cambió en la pantalla. Si ese
+    mismo campo además cambió en la base, no se elige por ella: la fila dice qué pasó.
+    """
+
+    def __init__(self, *args, **kwargs):
+
+        super().__init__(*args, **kwargs)
+
+        #los de list_editable: el id de la fila lo agrega después el formset
+        self.editables = list(self.fields)
+        for nombre in self.editables:
+            self.fields[nombre].show_hidden_initial = True
+
+    def clean(self):
+
+        super().clean()
+
+        for nombre in self.editables:
+
+            if nombre not in self.cleaned_data:
+                continue
+
+            campo, entrada = self.fields[nombre], self[nombre]
+            actual = self.initial.get(nombre)
+            visto = self.data.get(entrada.html_initial_name)
+
+            sin_tocar = visto is not None and nombre not in self.changed_data
+            if sin_tocar or not campo.has_changed(actual, entrada.data):
+                #fuera de cleaned_data el formulario no lo escribe: queda el valor de la base
+                self.cleaned_data.pop(nombre)
+                if nombre in self.changed_data:
+                    self.changed_data.remove(nombre)
+                continue
+
+            if visto is None:
+                self.add_error(nombre, "Esta página quedó vieja: recargala y volvé a hacer el cambio.")
+            elif campo.has_changed(actual, visto):
+                self.add_error(nombre, "Cambió mientras tenías el listado abierto: ahora está en \"{}\". Volvé a dejarlo como lo "
+                                       "viste para guardar el resto, o recargá la página.".format(self.como_se_lee(nombre, actual)))
+
+        return self.cleaned_data
+
+    def como_se_lee(self, nombre, valor):
+
+        if isinstance(valor, bool):
+            return "sí" if valor else "no"
+        return dict(self.fields[nombre].choices).get(valor, valor)
+
+
 class AnimalAdmin(admin.ModelAdmin):
 
     list_display = ["nombre", "usuario", "sexo", "edad", "zona", "fecha_ingreso", "fecha_adopcion", "estado", "instagram_listo_para_publicar", "instagram_publicado", "aprobado", "ig_link", "utilidades"]
@@ -38,6 +94,10 @@ class AnimalAdmin(admin.ModelAdmin):
             path("en-adopcion/", lambda request: redirect(
                 reverse("panel:animales") + ("?" + request.GET.urlencode() if request.GET else ""))),
         ] + super().get_urls()
+
+    def get_changelist_form(self, request, **kwargs):
+
+        return super().get_changelist_form(request, **{"form": FilaDelListadoForm, **kwargs})
 
     def usuario(self, obj):
 

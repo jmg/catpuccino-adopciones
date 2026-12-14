@@ -223,6 +223,10 @@ USE_TZ = True
 #usuarios del sistema (eran 0o777): las lee nginx y las escribe solo la app.
 FILE_UPLOAD_PERMISSIONS = 0o644
 
+# The admin's animal list posts up to 10 inputs per row (catus/admin.py), and its "show all"
+# goes up to 200 rows. Django's 1000 would answer that save with a 400.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 2500
+
 SEND_MAIL = app_config.get("SEND_MAIL")
 
 # Static files (CSS, JavaScript, Images)
