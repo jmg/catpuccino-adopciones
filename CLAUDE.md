@@ -537,7 +537,9 @@ link keeping the rest: `estado`, `q` (every word, in name, zone, rescuer or anim
 `sexo`, `edad`, `formularios`, `cargado`, `ig`, `r` (one rescuer), `o` and `p`. A new dropdown is an
 entry in `OPCIONES` and its `_condicion`. Each row has its cover, how many pre-adoption forms it got,
 how many this week, the last one's date and how many times BuenAdoptante was called for it; it opens
-in place and fetches its forms as an HTML fragment, 10 per page. The counts are subqueries, not joins
+in place and fetches its forms as an HTML fragment, 10 per page. The photo is a button of its own (laid over
+the row's, since a button can't hold another) that opens all the animal's photos full screen in a
+`<dialog>`: arrows, keys, swipe, Esc. The counts are subqueries, not joins
 (two joins multiply each other), and the number of queries is fixed. "Llamadas" is
 `buenadoptante.suma_de_llamadas()`: the API requests, retries included, minus the sends rejected
 here before calling (`SIN_FORMULARIO`, `SIN_PERSONA`) and those refused for the daily limit.

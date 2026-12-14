@@ -20,7 +20,7 @@ de HTML lo da panel.formularios, paginado aparte.
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link href="{% static 'css/panel.css' %}?v=1" rel="stylesheet">
+  <link href="{% static 'css/panel.css' %}?v=2" rel="stylesheet">
 </head>
 <body>
 <a class="saltar" href="#lista">Saltar a la lista</a>
@@ -116,11 +116,17 @@ de HTML lo da panel.formularios, paginado aparte.
         <td class="c-nombre">
           <button type="button" class="desplegar" aria-expanded="false" aria-controls="formularios-{{ animal.id }}">
             <svg aria-hidden="true"><use href="#i-flecha"/></svg>
-            {% if animal.foto %}<img src="{{ animal.foto.image.url }}" alt="" width="72" height="72" loading="lazy" decoding="async"{% with posicion=animal.foto.get_object_position %}{% if posicion %} style="object-position: {{ posicion }}"{% endif %}{% endwith %}>{% else %}<span class="sin-foto">Sin foto</span>{% endif %}
+            {% if animal.fotos %}<span class="lugar-foto"></span>{% else %}<span class="sin-foto">Sin foto</span>{% endif %}
             <span class="quien"><strong>{{ animal.nombre }}</strong>
               <small>{{ animal.get_tipo_display }}{% if animal.sexo != "D" %} · {{ animal.get_sexo_display }}{% endif %}{% if animal.edad %} · {{ animal.edad|truncatechars:24 }}{% endif %}{% if animal.zona %} · {{ animal.zona|truncatechars:32 }}{% endif %}</small>
             </span>
           </button>
+          {% if animal.fotos %}{% with portada=animal.fotos.0 %}
+          <button type="button" class="ver-foto" data-nombre="{{ animal.nombre }}" data-fotos="{% for foto in animal.fotos %}{{ foto.image.url }}{% if not forloop.last %} {% endif %}{% endfor %}" aria-label="Ver {% if animal.fotos|length == 1 %}la foto{% else %}las {{ animal.fotos|length }} fotos{% endif %} de {{ animal.nombre }}" aria-haspopup="dialog">
+            <img src="{{ portada.image.url }}" alt="" width="72" height="72" loading="lazy" decoding="async"{% with posicion=portada.get_object_position %}{% if posicion %} style="object-position: {{ posicion }}"{% endif %}{% endwith %}>
+            {% if animal.fotos|length > 1 %}<span aria-hidden="true">{{ animal.fotos|length }}</span>{% endif %}
+          </button>
+          {% endwith %}{% endif %}
         </td>
         <td class="c-situacion"><span class="etiqueta s-{{ animal.situacion }}">{{ animal.situacion_texto }}</span>{% if animal.situacion == "adoptados" and animal.fecha_adopcion %}<small>el {{ animal.fecha_adopcion|date:"d/m/Y" }}</small>{% endif %}</td>
         <td class="c-rescatista" data-titulo="Rescatista">{% if animal.cargado_por %}<a href="{{ animal.url_rescatista }}" title="Ver solo los animales de esta cuenta">{{ animal.cargado_por.get_instagram|default:animal.cargado_por.email }}</a>{% else %}<span class="nada">Sin rescatista</span>{% endif %}</td>
@@ -155,6 +161,19 @@ de HTML lo da panel.formularios, paginado aparte.
   {% endif %}
 </main>
 
-<script src="{% static 'js/panel.js' %}?v=1"></script>
+<dialog class="visor" aria-labelledby="visor-nombre">
+  <div class="visor-barra">
+    <p><strong id="visor-nombre"></strong> <span class="visor-cuenta" aria-live="polite"></span></p>
+    <button type="button" class="visor-cerrar" aria-label="Cerrar"><svg aria-hidden="true"><use href="#i-cerrar"/></svg></button>
+  </div>
+  <div class="visor-foto">
+    <img alt="">
+    <p class="visor-error" role="alert" hidden>No se pudo cargar la foto.</p>
+    <button type="button" class="visor-pasar visor-anterior" aria-label="Foto anterior"><svg aria-hidden="true"><use href="#i-flecha"/></svg></button>
+    <button type="button" class="visor-pasar visor-siguiente" aria-label="Foto siguiente"><svg aria-hidden="true"><use href="#i-flecha"/></svg></button>
+  </div>
+</dialog>
+
+<script src="{% static 'js/panel.js' %}?v=2"></script>
 </body>
 </html>

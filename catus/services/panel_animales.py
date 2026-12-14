@@ -243,7 +243,7 @@ def cuentas_por_situacion(filtros):
 
 
 def pagina_de_animales(filtros, numero):
-    """Una página de animales, con `foto`, `situacion_texto`, `formularios`, `nuevos` (los de la
+    """Una página de animales, con `fotos`, `situacion_texto`, `formularios`, `nuevos` (los de la
     última semana), `ultimo_formulario`, `ultimo_hace` y `llamadas_ba` en cada uno. Un número de
     página que no existe da la más cercana."""
 
@@ -269,11 +269,11 @@ def pagina_de_animales(filtros, numero):
     pagina.object_list = list(pagina.object_list)
 
     ids = [animal.id for animal in pagina.object_list]
-    fotos = _primera_foto(ids)
+    fotos = _fotos(ids)
     nuevos = dict(_preadopcion(gato__in=ids, fecha_ingreso__gte=timezone.now() - timedelta(days=7))
                   .values_list("gato").annotate(Count("id")))
     for animal in pagina.object_list:
-        animal.foto = fotos.get(animal.id)
+        animal.fotos = fotos.get(animal.id, [])
         animal.nuevos = nuevos.get(animal.id, 0)
         animal.situacion_texto = SITUACIONES[animal.situacion][1]
         animal.ultimo_hace = hace(animal.ultimo_formulario)
@@ -291,13 +291,15 @@ def hace(fecha):
     return "hace " + timesince(fecha, depth=1)
 
 
-def _primera_foto(ids):
-    """{id del animal: su foto de portada}, en el orden de Animal.get_images."""
+def _fotos(ids):
+    """{id del animal: sus fotos}, la de portada primero, en el orden de Animal.get_images."""
 
     fotos = {}
     for foto in (AnimalImage.objects.filter(animal__in=ids)
                  .order_by(F("posicion").asc(nulls_last=True), "id")):
-        fotos.setdefault(foto.animal_id, foto)
+        #una fila sin archivo no tiene url, y pedírsela haría fallar la página entera
+        if foto.image:
+            fotos.setdefault(foto.animal_id, []).append(foto)
     return fotos
 
 

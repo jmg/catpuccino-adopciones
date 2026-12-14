@@ -134,9 +134,27 @@ class PanelTest(ConEquipo):
 
         respuesta = self.client.get(PANEL)
 
-        self.assertContains(respuesta, "/gallery/portada.jpeg")
-        self.assertNotContains(respuesta, "segunda.jpeg")
+        self.assertContains(respuesta, 'src="/gallery/portada.jpeg"')
+        self.assertNotContains(respuesta, 'src="/gallery/segunda.jpeg"')
         self.assertContains(respuesta, '<span class="sin-foto">Sin foto</span>', html=True)
+
+    def test_la_foto_abre_todas_las_del_animal(self):
+        """Tocar la foto las muestra en grande, la de portada primero. Un animal sin fotos no tiene
+        qué abrir, y una fila sin archivo no puede romper la página."""
+
+        animal = make_animal('Toby "el bueno"')
+        for nombre, posicion in (("segunda", None), ("portada", 0), ("tercera", None)):
+            AnimalImage.objects.create(animal=animal, image="gallery/{}.jpeg".format(nombre), posicion=posicion)
+        AnimalImage.objects.create(animal=animal, image="")
+        AnimalImage.objects.create(animal=make_animal("Una"), image="gallery/una.jpeg")
+        AnimalImage.objects.create(animal=make_animal("Sin archivo"), image="")
+
+        respuesta = self.client.get(PANEL)
+
+        self.assertContains(respuesta, 'data-fotos="/gallery/portada.jpeg /gallery/segunda.jpeg /gallery/tercera.jpeg"')
+        self.assertContains(respuesta, 'aria-label="Ver las 3 fotos de Toby &quot;el bueno&quot;"')
+        self.assertContains(respuesta, 'aria-label="Ver la foto de Una"')
+        self.assertContains(respuesta, 'class="ver-foto"', count=2)
 
     def test_pagina(self):
 
