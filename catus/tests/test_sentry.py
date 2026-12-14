@@ -96,6 +96,30 @@ class SinDatosPersonalesTest(SimpleTestCase):
         miga = self.evento["breadcrumbs"]["values"][0]
         self.assertEqual(miga["data"]["url"], "https://graph.facebook.com/v21.0/debug_token")
 
+    def test_las_claves_de_instagram_no_salen_en_ningun_texto(self):
+
+        token = "EAAB" + "x1" * 30
+        texto = "url: /v21.0/debug_token?input_token={0}&access_token=1234567890123%7C{1} y {0}".format(token, "ab12" * 8)
+        evento = sin_datos_personales({
+            "message": texto,
+            "logentry": {"message": texto, "formatted": texto, "params": [texto, 7]},
+            "exception": {"values": [{"type": "ConnectionError", "value": texto}]},
+            "breadcrumbs": {"values": [{"message": texto}]},
+            "spans": [{"description": texto}],
+        }, {})
+
+        self.assertNotIn(token, repr(evento))
+        self.assertNotIn("ab12ab12", repr(evento))
+        self.assertEqual(evento["exception"]["values"][0]["value"],
+                         "url: /v21.0/debug_token?input_token=[clave]&access_token=[clave] y [clave]")
+        self.assertEqual(evento["logentry"]["params"][1], 7)
+
+    def test_lo_que_no_es_una_clave_queda_como_estaba(self):
+
+        for texto in ("Error de Instagram 190/463: Session has expired", "animal 792 | listo", "Media ID is not available"):
+            with self.subTest(texto=texto):
+                self.assertEqual(sin_datos_personales({"message": texto}, {})["message"], texto)
+
     def test_las_transacciones_tambien(self):
 
         transaccion = {

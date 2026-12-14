@@ -1,4 +1,5 @@
 from ..models import Animal, FacebookAccount
+from catus_project.sentry import tapar_claves
 from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
@@ -31,13 +32,17 @@ class GraphError(Exception):
 
     def __init__(self, error=None, status=None, cuerpo=""):
 
-        self.error = error if isinstance(error, dict) else None
+        #Graph repite el token en algunos mensajes ("Malformed access token EAA..."), y este
+        #texto termina en el log, en instagram_error y en el mail del equipo
+        self.error = None
+        if isinstance(error, dict):
+            self.error = {clave: tapar_claves(valor) if isinstance(valor, str) else valor for clave, valor in error.items()}
         self.status = status
 
         if self.error is not None:
             mensaje = self.error.get("message") or str(self.error)
         else:
-            mensaje = "Graph contestó {}: {}".format(status, (cuerpo or "sin cuerpo").strip()[:200])
+            mensaje = "Graph contestó {}: {}".format(status, tapar_claves((cuerpo or "sin cuerpo").strip())[:200])
 
         super().__init__(mensaje)
 
@@ -181,14 +186,14 @@ class FacebookApiService:
     @classmethod
     def get_long_lived_token_instagram(cls, token):
 
-        response = requests.get(
-            "https://graph.instagram.com/refresh_access_token",
-            params={"grant_type": "ig_refresh_token", "access_token": token}, timeout=cls.TIMEOUT,
+        response = cls.pedir(
+            requests.get, "https://graph.instagram.com/refresh_access_token",
+            params={"grant_type": "ig_refresh_token", "access_token": token},
         )
 
         data = response.json()
         if "error" in data:
-            raise Exception(data["error"]["message"])
+            raise GraphError(data["error"], response.status_code)
 
         if not "access_token" in data:
             raise Exception(u"{}".format(data))
@@ -211,6 +216,20 @@ class FacebookApiService:
         return "{}/{}".format(cls.GRAPH, path.lstrip("/"))
 
     @classmethod
+    def pedir(cls, metodo, url, **opciones):
+        """El pedido con requests (metodo es requests.get o requests.post). Si ni siquiera hubo
+        respuesta (sin red, timeout), sale el mismo tipo de error pero sin la URL en el texto:
+        el de requests la trae entera, con el token en la query string."""
+
+        try:
+            return metodo(url, timeout=cls.TIMEOUT, **opciones)
+        except requests.RequestException as e:
+            tipo = type(e)
+
+        #afuera del except: así el error original no viaja pegado a este (__context__)
+        raise tipo("No se pudo hablar con Instagram ({})".format(tipo.__name__))
+
+    @classmethod
     def leer_respuesta(cls, response):
         """Lo que contestó Graph, o GraphError si contestó un error."""
 
@@ -231,7 +250,7 @@ class FacebookApiService:
     def graph_get(cls, path, **params):
         """GET a Graph. path puede traer su propia query string (?fields=...)."""
 
-        response = requests.get(cls.graph_url(path), params=params, timeout=cls.TIMEOUT)
+        response = cls.pedir(requests.get, cls.graph_url(path), params=params)
         return cls.leer_respuesta(response)
 
     @classmethod
@@ -240,7 +259,7 @@ class FacebookApiService:
         texto (el destinatario de un mensaje) va como JSON, que es como lo lee Graph."""
 
         datos = {clave: json.dumps(valor) if isinstance(valor, (dict, list)) else valor for clave, valor in data.items()}
-        response = requests.post(cls.graph_url(path), data=datos, timeout=cls.TIMEOUT)
+        response = cls.pedir(requests.post, cls.graph_url(path), data=datos)
         return cls.leer_respuesta(response)
 
     @classmethod

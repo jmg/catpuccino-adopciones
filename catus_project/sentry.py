@@ -26,19 +26,37 @@ LINKS_CON_PERMISO = re.compile(r"(/(?:contrato|postularme|formularios)/)[^/?#]+"
 
 MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
+#Las claves de Instagram: en los GET a Graph van en la query string, y tanto requests (en el
+#texto de un error de conexión, con la URL entera) como Graph ("Malformed access token EAA...")
+#las repiten en sus mensajes. Además del parámetro se busca la forma de cada una: los tokens
+#empiezan con EAA o IG, y el de la app es "<id>|<secreto>".
+CLAVES = (
+    (re.compile(r"((?:access_token|input_token|fb_exchange_token|client_secret|appsecret_proof)(?:=|%3D))[^&\s\"'<>)]+", re.I), r"\1[clave]"),
+    (re.compile(r"\b(?:EAA|IGQ|IGA)[\w-]{20,}"), "[clave]"),
+    (re.compile(r"\b\d{10,}(?:\||%7C)[\w-]{16,}", re.I), "[clave]"),
+)
 
-def _sin_mails(valor):
+
+def tapar_claves(texto):
+    """El texto sin los tokens de Instagram ni el secreto de la app."""
+
+    for patron, reemplazo in CLAVES:
+        texto = patron.sub(reemplazo, texto)
+    return texto
+
+
+def _limpiar_texto(valor):
 
     if isinstance(valor, str):
-        return MAIL.sub("[mail]", valor)
+        return tapar_claves(MAIL.sub("[mail]", valor))
     return valor
 
 
-def _sin_mails_en(datos, *claves):
+def _limpiar_textos_de(datos, *claves):
 
     for clave in claves:
         if clave in datos:
-            datos[clave] = _sin_mails(datos[clave])
+            datos[clave] = _limpiar_texto(datos[clave])
 
 
 def _limpiar_datos_http(datos):
@@ -77,28 +95,29 @@ def sin_datos_personales(event, hint=None):
             event.pop("user", None)
 
     #los logs del sitio a veces nombran el mail de quien completó un formulario
-    _sin_mails_en(event, "message")
+    _limpiar_textos_de(event, "message")
 
     logentry = event.get("logentry")
     if isinstance(logentry, dict):
-        _sin_mails_en(logentry, "message", "formatted")
+        _limpiar_textos_de(logentry, "message", "formatted")
         if isinstance(logentry.get("params"), (list, tuple)):
-            logentry["params"] = [_sin_mails(param) for param in logentry["params"]]
+            logentry["params"] = [_limpiar_texto(param) for param in logentry["params"]]
 
     for excepcion in (event.get("exception") or {}).get("values") or []:
         if isinstance(excepcion, dict):
-            _sin_mails_en(excepcion, "value")
+            _limpiar_textos_de(excepcion, "value")
 
     migas = event.get("breadcrumbs")
     if isinstance(migas, dict):
         migas = migas.get("values")
     for miga in migas or []:
         if isinstance(miga, dict):
-            _sin_mails_en(miga, "message")
+            _limpiar_textos_de(miga, "message")
             _limpiar_datos_http(miga.get("data"))
 
     for span in event.get("spans") or []:
         if isinstance(span, dict):
+            _limpiar_textos_de(span, "description")
             _limpiar_datos_http(span.get("data"))
 
     return event

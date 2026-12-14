@@ -149,3 +149,42 @@ class UnaSolaVersionTest(SimpleTestCase):
 
         self.assertEqual(versiones, {"v21.0"})
         self.assertEqual(FacebookApiService.GRAPH, GRAPH)
+
+
+class ClavesEnLosErroresTest(SimpleTestCase):
+    """El texto de un error de Graph va al log, a Jentry, a instagram_error y al mail del equipo."""
+
+    TOKEN = "EAAB" + "x1" * 30
+
+    def test_un_error_de_conexion_no_trae_la_url(self):
+
+        import traceback
+
+        import requests
+
+        texto = "HTTPSConnectionPool: Max retries exceeded with url: /v21.0/me?access_token=" + self.TOKEN
+        pedidos = (
+            ("get", lambda: FacebookApiService.graph_get("me", access_token=self.TOKEN)),
+            ("post", lambda: FacebookApiService.graph_post("1/media", access_token=self.TOKEN)),
+            ("get", lambda: FacebookApiService.get_long_lived_token_instagram(self.TOKEN)),
+        )
+
+        for metodo, pedir in pedidos:
+            with self.subTest(metodo=metodo):
+                with mock.patch("catus.services.facebook.requests." + metodo, side_effect=requests.ConnectionError(texto)):
+                    with self.assertRaises(requests.ConnectionError) as error:
+                        pedir()
+
+                self.assertEqual(str(error.exception), "No se pudo hablar con Instagram (ConnectionError)")
+                #Jentry y el log escriben también el error del que viene
+                self.assertIsNone(error.exception.__context__)
+                self.assertNotIn(self.TOKEN, "".join(traceback.format_exception(error.exception)))
+
+    def test_lo_que_repite_graph_sale_tapado(self):
+
+        error = GraphError({"message": "Malformed access token " + self.TOKEN, "code": 190}, 400)
+
+        self.assertEqual(str(error), "Malformed access token [clave]")
+        self.assertEqual(error.error["code"], 190)
+        self.assertNotIn(self.TOKEN, FacebookApiService.show_error(error))
+        self.assertNotIn(self.TOKEN, str(GraphError(None, 502, "<html>" + self.TOKEN + "</html>")))
