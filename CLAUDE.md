@@ -518,6 +518,19 @@ animals are not in it), and it recognises what it marked by the exact `no_public
 one gets a mail about an animal approved in between. Running it in production is the team's
 call.
 
+**The admin's "Animales en adopción" panel** (`services/en_adopcion.py`,
+`AnimalAdmin.en_adopcion_view` and `formularios_view`, `templates/admin/catus/animal/`):
+`<ADMIN_URL>catus/animal/en-adopcion/`, linked from the admin's home and its animal list. The
+published animals (approved, in `D`), 20 per page, newest `created_at` first, each with its
+cover, how many pre-adoption forms it got, the last one's date and how many times BuenAdoptante
+was called for it; `?o=` sorts by any of those (`ORDENES`, an allowlist) over every animal, not
+just the page. A row opens in place and fetches its forms as an HTML fragment, 10 per page. It
+shows applicants' contact details, so both views need `view_animal` **and**
+`view_estadoformulario`, behind `admin_site.admin_view`. The counts are subqueries, not joins
+(two joins multiply each other), and the number of queries is fixed. "Llamadas" is
+`buenadoptante.suma_de_llamadas()`: the API requests, retries included, minus the sends rejected
+here before calling (`SIN_FORMULARIO`, `SIN_PERSONA`).
+
 **Duplicate listings** (`services/duplicados.py`). On create only, before anything is saved,
 `EditView` checks the account's own `D`/`R` animals from the last 90 days and, on a match,
 saves nothing and links to the existing one. Two rules: the same name, type, sex, age and

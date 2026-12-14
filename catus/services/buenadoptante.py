@@ -26,6 +26,7 @@ from datetime import timedelta
 
 import requests
 from django.conf import settings
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -63,6 +64,11 @@ MAX_RESPUESTA = 2000
 #cuántas veces reintenta el cron antes de dejar un envío por imposible
 MAX_INTENTOS = 12
 
+#los motivos de un envío que no se pudo ni armar: quedó anotado como intento, pero a la API no
+#se la llamó (ver suma_de_llamadas())
+SIN_FORMULARIO = "el formulario ya no existe"
+SIN_PERSONA = "el formulario no tiene nombre más email, celular o una red"
+
 #lo que la gente escribe en Instagram o Facebook cuando no tiene, sin puntos ni guiones bajos,
 #y los pedazos de link que no son una cuenta (instagram.com/p/…, /reel/…, facebook.com/share/…)
 RELLENO_REDES = {
@@ -83,6 +89,18 @@ def descripcion_alerta(alerta):
 def descripcion_marca(marca):
 
     return MARCAS.get(marca, marca)
+
+
+def suma_de_llamadas():
+    """Cuántas veces se llamó a BuenAdoptante, para un .annotate() sobre ActividadBuenAdoptante
+    agrupada por animal o por formulario.
+
+    Son pedidos a la API y no envíos: uno que no contestó y se reintentó tres veces son cuatro.
+    Cuenta las solicitudes y las adopciones. No cuenta el envío que no se pudo ni armar, al que
+    enviar() ya le había sumado el intento.
+    """
+
+    return Sum("intentos") - Count("id", filter=Q(error__in=(SIN_FORMULARIO, SIN_PERSONA)))
 
 
 class FallaTemporal(Exception):
@@ -285,13 +303,13 @@ class BuenAdoptanteService:
 
         estado_form = actividad.estado_formulario
         if estado_form is None:
-            raise Rechazo("el formulario ya no existe")
+            raise Rechazo(SIN_FORMULARIO)
 
         animal = actividad.animal or estado_form.gato
         respuestas = self.respuestas(estado_form.form_entry)
         persona = self.persona(respuestas)
         if not persona.get("fullName") or not any(k in persona for k in ("email", "phone", "socials")):
-            raise Rechazo("el formulario no tiene nombre más email, celular o una red")
+            raise Rechazo(SIN_PERSONA)
 
         actividad_api = {
             "activityType": actividad.tipo,
