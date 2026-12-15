@@ -585,6 +585,36 @@ stopped by the save-button guard in `animal/edit.html`. It runs on attacker-cont
 on every create, so `normalizar()` must stay linear (the tag regex), must not raise (huge
 `&#…;` references) and must not grow the text (NFC, not NFKC).
 
+**Duplicates across accounts** (`services/duplicados_entre_cuentas.py`, asked for on
+2026-12-14 after Ruffino: a brand-new account copied another rescuer's dog with "Obtener datos
+desde Instagram" and a screenshot of the post, the review saw a dog and approved it, and the
+copy collected 166 forms in two hours). It runs inside `ModeracionService.revisar()`, after an
+`OK` and only then, because every path that approves on `OK` goes through there (upload, the
+re-review on edit, the hourly `reintentar()`): hooked only into the upload, changing one letter
+would get the copy approved. Two steps. First, without AI, `candidato()` picks at most one
+animal from ANOTHER account, same type, `D`/`R`, not "No publicar", created BEFORE this one
+within 90 days (so the flag lands on the copy, never on the original when its owner edits it),
+with the same name (accents, case and HTML folded; near-equal names of 5+ letters, Rufino/
+Ruffino) or sharing text (Jaccard of three-word groups ≥ 0.3, at least 8 groups; generic names
+like "Cachorro" don't count). Over the 123 uploads of the 60 days before, only 2 had a
+candidate, so the extra call almost never happens. Then `_comparar()` sends up to 2 photos of
+the new one and 3 of the candidate (512 px, detail low, the same cheap review: the real pair
+took 3.8 s and ~12k tokens; detail high cost 8x more and missed the photo inside the
+screenshot). Same split as the review: the prompt asks only what is visible (`misma_foto`,
+`captura_de_pantalla`, `mismo_animal` si/no/no_se) and `decidir()` holds the policy: same photo
+or "si" → `R` with a motive naming the other listing and its link; "no_se" passes (littermates
+gave "no_se" and "no"). A match never blocks saving: `R` means no auto-approval, no forms until a
+person approves, no Instagram, and the team's mail with the motive, which only team screens and
+mails show — the uploader is told nothing about the other account. A failed comparison (API,
+caps, unreadable answer, a failed search) is `E`, never `OK` (the copy would approve itself
+exactly when nobody could look) and never `R`. It counts against the review caps; hitting your
+own cap sets `sin_cupo` like the review does. Skipped for animals a person approved (a
+legitimate shared listing would be re-flagged on every edit), without an owner, or with
+`DUPLICADOS_ENTRE_CUENTAS_ACTIVO: "0"` (on by default; it only runs when the review runs). Not
+covered: a copy with a different name AND different text, matched only by photos — comparing
+every upload's photos against every listing is not affordable. Pinned in
+`tests/test_duplicados_entre_cuentas.py`.
+
 **Each animal's public page** (`views/ficha.py`, `services/ficha.py`, `ficha/animal.html`):
 `/adoptar/<id>-<slug>/`, from `Animal.get_ficha_url()`. It is the link to share, and what the
 card's name and photo open; "Quiero adoptar" still goes straight to the form

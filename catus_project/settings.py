@@ -276,6 +276,12 @@ def _config_bool(clave, por_defecto=True):
 MODERACION_IA_ACTIVA = _config_bool("MODERACION_IA_ACTIVA", False)
 MODERACION_IA_MODELO = app_config.get("MODERACION_IA_MODELO") or "gpt-4o-mini"
 
+#Dentro de esa revision, si otra cuenta ya publico al mismo animal
+#(catus/services/duplicados_entre_cuentas.py). Prendido: solo corre cuando la revision
+#corre, y la llamada extra solo cuando aparece una publicacion de otra cuenta con el mismo
+#nombre o el mismo texto (2 de 123 altas en la medicion). "0" lo apaga sin apagar la revision.
+DUPLICADOS_ENTRE_CUENTAS_ACTIVO = _config_bool("DUPLICADOS_ENTRE_CUENTAS_ACTIVO", True)
+
 #tope de revisiones por persona por dia: acota lo que puede gastar alguien que se
 #registre solo para hacer subir la factura. 0 lo desactiva.
 try:

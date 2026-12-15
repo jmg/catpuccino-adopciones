@@ -276,10 +276,97 @@ class ModeracionService():
                 logger.warning("Respuesta ininteligible al revisar %s: %r", animal.id, contenido)
                 return Animal.REVISION_ERROR, "La respuesta del servicio no se entendió."
 
-            return self.decidir(animal, datos)
+            veredicto = self.decidir(animal, datos)
         except Exception:
             logger.exception("No se pudo interpretar la revisión de %s", animal.id)
             return Animal.REVISION_ERROR, "La respuesta del servicio no se entendió."
+
+        #Un OK es lo que aprueba sola a la publicación, así que antes se mira si otra cuenta
+        #ya publicó al mismo animal. Va acá, en revisar(), porque por acá pasan los tres
+        #caminos que aprueban con un OK: el alta, la re-revisión al editar y el cron que
+        #reintenta las 'E'. Si estuviera sólo en el alta, a la copia le alcanzaba con
+        #cambiar una letra para quedar aprobada.
+        if veredicto[0] != Animal.REVISION_OK:
+            return veredicto
+
+        return self._revisar_duplicado(animal, veredicto)
+
+    def _revisar_duplicado(self, animal, veredicto):
+        """El veredicto de la revisión, 'R' si otra cuenta ya publicó al mismo animal, o 'E'
+        si había con qué compararlo y no se pudo (services/duplicados_entre_cuentas.py).
+
+        Una comparación que falla es 'E' y no OK: con OK la copia se aprobaba sola justo
+        cuando no se pudo mirar. Y no es 'R': una falla nuestra no es sospecha de nadie.
+        Con 'E' sigue la regla de siempre: la cuenta nueva espera, al rescatista con
+        historial lo aprueba el historial, y el cron lo vuelve a intentar en la hora.
+        """
+        from catus.models import Animal
+        from catus.services.duplicados_entre_cuentas import DuplicadosEntreCuentasService
+
+        servicio = DuplicadosEntreCuentasService()
+
+        try:
+            otro = servicio.candidato(animal)
+        except Exception:
+            logger.exception("No se pudo buscar si otra cuenta ya publicó a %s", animal.id)
+            return Animal.REVISION_ERROR, "No se pudo buscar si otra cuenta ya lo publicó."
+
+        if otro is None:
+            return veredicto
+
+        #es otra llamada paga: pasa por los mismos topes que la revisión
+        if self.paso_el_limite(animal.cargado_por):
+            self.sin_cupo = True
+            logger.warning(
+                "El usuario %s pasó el límite diario de revisiones",
+                getattr(animal.cargado_por, "id", None),
+            )
+            return Animal.REVISION_ERROR, "Se alcanzó el límite de revisiones del día."
+
+        if self.paso_el_limite_total():
+            logger.warning("Se llegó al tope diario total de revisiones (%s)", self.get_limite_total_diario())
+            return Animal.REVISION_ERROR, "Se alcanzó el límite de revisiones del día del sitio."
+
+        try:
+            fotos_nueva = self._leer(self._fotos_a_mirar(animal)[:servicio.MAX_FOTOS_NUEVA])
+            fotos_otro = self._leer(list(otro.get_images())[:servicio.MAX_FOTOS_ANTERIOR])
+        except Exception:
+            logger.exception("No se pudieron leer las fotos para comparar %s con %s", animal.id, otro.id)
+            return Animal.REVISION_ERROR, "No se pudieron leer las fotos para compararlo con #{}.".format(otro.id)
+
+        #sin fotos de los dos lados no hay nada que mirar: el nombre o el texto parecidos
+        #solos no alcanzan para frenar a nadie
+        if not fotos_nueva or not fotos_otro:
+            return veredicto
+
+        self._contar_llamada(animal.cargado_por)
+
+        try:
+            contenido = self._comparar(servicio.mensajes(
+                servicio.describir(animal, otro, self._sin_html), fotos_nueva, fotos_otro,
+            ))
+        except Exception as error:
+            #esperable y en masa, como en revisar(): warning, sin exc_info
+            logger.warning(
+                "No se pudo comparar el animal %s con %s: %s", animal.id, otro.id, type(error).__name__,
+            )
+            return Animal.REVISION_ERROR, "No se pudo compararlo con #{} de otra cuenta: {}".format(
+                otro.id, type(error).__name__,
+            )
+
+        try:
+            datos = self._json(contenido)
+
+            if not servicio.entendible(datos):
+                logger.warning("Comparación ininteligible de %s con %s: %r", animal.id, otro.id, contenido)
+                return Animal.REVISION_ERROR, "La comparación con #{} no se entendió.".format(otro.id)
+
+            marca = servicio.decidir(animal, otro, datos)
+        except Exception:
+            logger.exception("No se pudo interpretar la comparación de %s con %s", animal.id, otro.id)
+            return Animal.REVISION_ERROR, "La comparación con #{} no se entendió.".format(otro.id)
+
+        return marca or veredicto
 
     def decidir(self, animal, datos):
         """Traduce lo que vio el modelo a un veredicto.
@@ -418,9 +505,14 @@ class ModeracionService():
         """Devuelve las fotos como data URLs. Se leen del disco, no por URL pública:
         así también funciona en desarrollo y con animales todavía no publicados."""
 
+        return self._leer(self._fotos_a_mirar(animal))
+
+    def _leer(self, imagenes):
+        """Las AnimalImage como data URLs achicadas, salteando las que no se pueden leer."""
+
         fotos = []
 
-        for imagen in self._fotos_a_mirar(animal):
+        for imagen in imagenes:
 
             if not imagen.image:
                 continue
@@ -506,11 +598,21 @@ class ModeracionService():
         ]
 
     def _preguntar(self, descripcion, fotos):
+        """La revisión: describir las fotos y el texto de una publicación."""
+
+        return self._llamar(self._mensajes(descripcion, fotos), max_tokens=300)
+
+    def _comparar(self, mensajes):
+        """La comparación con la publicación de otra cuenta (duplicados_entre_cuentas.py).
+        Aparte de _preguntar para que cada una se pueda reemplazar sola en los tests."""
+
+        return self._llamar(mensajes, max_tokens=400)
+
+    def _llamar(self, mensajes, max_tokens):
         """Llama a la API. Soporta el SDK viejo (openai<1) y el nuevo (openai>=1)."""
 
         import openai
 
-        mensajes = self._mensajes(descripcion, fotos)
         modelo = self.get_modelo()
 
         if hasattr(openai, "OpenAI"):
@@ -526,7 +628,7 @@ class ModeracionService():
 
             cliente = openai.OpenAI(**cliente_kwargs)
             respuesta = cliente.chat.completions.create(
-                model=modelo, messages=mensajes, max_tokens=300, temperature=0,
+                model=modelo, messages=mensajes, max_tokens=max_tokens, temperature=0,
             )
             return respuesta.choices[0].message.content
 
@@ -535,14 +637,31 @@ class ModeracionService():
             openai.organization = settings.OPENIA_API_ORG_ID
 
         respuesta = openai.ChatCompletion.create(
-            model=modelo, messages=mensajes, max_tokens=300, temperature=0,
+            model=modelo, messages=mensajes, max_tokens=max_tokens, temperature=0,
             #tupla (conexión, lectura): acá no hay cómo apagar los reintentos del SDK
             request_timeout=(self.TIMEOUT_CONEXION, self.TIMEOUT),
         )
         return respuesta["choices"][0]["message"]["content"]
 
     def _parsear(self, contenido):
-        """Saca el JSON de la respuesta. Devuelve None si no se entiende."""
+        """Saca el JSON de la revisión. Devuelve None si no se entiende."""
+
+        datos = self._json(contenido)
+
+        if not isinstance(datos, dict) or "animales" not in datos:
+            return None
+
+        #"animales" es la única clave de la que depende la decisión. Si viene con una
+        #forma que no entendemos, esto es "no se pudo revisar" y NO "sospechoso":
+        #tratar nuestra propia falla de parseo como sospecha frenaría la publicación
+        #de un animal legítimo.
+        if not isinstance(datos["animales"], (list, tuple, str)):
+            return None
+
+        return datos
+
+    def _json(self, contenido):
+        """El objeto JSON de una respuesta del modelo, o None si no trae uno."""
 
         if not contenido:
             return None
@@ -565,14 +684,4 @@ class ModeracionService():
             except ValueError:
                 return None
 
-        if not isinstance(datos, dict) or "animales" not in datos:
-            return None
-
-        #"animales" es la única clave de la que depende la decisión. Si viene con una
-        #forma que no entendemos, esto es "no se pudo revisar" y NO "sospechoso":
-        #tratar nuestra propia falla de parseo como sospecha frenaría la publicación
-        #de un animal legítimo.
-        if not isinstance(datos["animales"], (list, tuple, str)):
-            return None
-
-        return datos
+        return datos if isinstance(datos, dict) else None
