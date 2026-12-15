@@ -267,6 +267,17 @@ class RepublicarTest(EstadosTestCase):
             self.assertIsNone(animal.estado_formulario_id, camino)
             self.assertIsNone(animal.adoptante, camino)
 
+    def test_reservar_uno_en_adopcion_no_le_borra_lo_que_dice_el_adoptante(self):
+        """Solo al dejar de estar adoptado: entre "En adopción" y "Reservado" no se toca."""
+
+        animal = self.animal(adoptante="Ana Pérez")
+
+        estados.reservar(animal)
+        animal = estados.republicar(animal)
+
+        animal.refresh_from_db()
+        self.assertEqual(animal.adoptante, "Ana Pérez")
+
     def test_editar_otra_cosa_de_un_adoptado_no_le_saca_el_adoptante(self):
 
         animal = self.animal(estado="A", fecha_adopcion=hace(10))

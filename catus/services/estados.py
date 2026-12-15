@@ -70,12 +70,13 @@ def _aplicar(animal, estado):
         animal.fecha_adopcion = None
         #ni el aviso a los demás candidatos: si fue un error, no queda nada por mandar
         animal.avisar_candidatos = None
-        #ni quién lo adoptó. Quedaba puesto, y en la próxima adopción la página del
-        #formulario veía un adoptante y no vinculaba al nuevo (views/forms.py). La adopción
-        #que todavía no salió hacia BuenAdoptante no se manda: el envío mira el estado del
-        #animal al salir (BuenAdoptanteService.enviar).
-        animal.estado_formulario = None
-        animal.adoptante = None
+        #ni quién lo adoptó, al dejar de estar adoptado. Quedaba puesto, y en la próxima
+        #adopción la página del formulario veía un adoptante y no vinculaba al nuevo
+        #(views/forms.py). La adopción que todavía no salió hacia BuenAdoptante no se manda:
+        #el envío mira el estado del animal al salir (BuenAdoptanteService.enviar).
+        if anterior == ADOPTADO:
+            animal.estado_formulario = None
+            animal.adoptante = None
 
     if estado == EN_ADOPCION:
         if anterior != EN_ADOPCION:

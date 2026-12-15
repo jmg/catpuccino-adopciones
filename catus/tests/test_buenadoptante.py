@@ -778,6 +778,24 @@ class AdopcionDeshechaTest(TestCase):
         self.assertEqual(post.call_count, 1)
         self.assertEqual(ActividadBuenAdoptante.objects.get(tipo="adoption").estado, "OK")
 
+    def test_una_deshecha_que_habia_quedado_sin_cupo_no_corta_la_corrida(self):
+        """El cron corta la corrida si el envío que no salió dice "sin cupo": el error viejo de
+        la adopción deshecha no puede frenar a los que vienen detrás."""
+
+        from catus.services.buenadoptante import SIN_CUPO
+
+        self.marcar_adoptado()
+        self.volver_a_adopcion()
+        ActividadBuenAdoptante.objects.filter(tipo="adoption").update(
+            error=SIN_CUPO + "queries", ultimo_intento=timezone.now() - timedelta(days=2))
+        ActividadBuenAdoptante.objects.create(estado_formulario=self.ana, animal=self.gato, tipo="adoption_request",
+                                              external_id="catpuccino-solicitud-ana")
+
+        post = self.correr_el_cron()
+
+        self.assertEqual(post.call_count, 1, "el error viejo de la deshecha cortó la corrida")
+        self.assertEqual(ActividadBuenAdoptante.objects.get(tipo="adoption_request").estado, "OK")
+
     def test_la_que_sigue_adoptada_sale_como_siempre(self):
 
         self.marcar_adoptado()

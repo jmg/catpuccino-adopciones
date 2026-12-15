@@ -420,6 +420,9 @@ class BuenAdoptanteService:
         if actividad.tipo == "adoption" and actividad.animal is not None and actividad.animal.estado != "A":
             logger.info("La adopción %s no se manda a BuenAdoptante: el animal %s ya no está adoptado",
                         actividad.id, actividad.animal_id)
+            #lo que haya contestado antes no es de esta vuelta: si fue el límite del día, el
+            #cron leería este error y cortaría la corrida sin haber llamado a la API
+            actividad.error = None
             try:
                 actividad.delete()
             except Exception as e:
