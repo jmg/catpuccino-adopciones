@@ -79,7 +79,8 @@ Custom management commands in `catus/management/commands/` are the cron/batch su
 (comment "adoptado" on published posts), `refresh_token` (renew the long-lived Facebook
 token before expiry), `pull_from_ig`, `automatic_approve` (hourly; also re-reviews what the AI could
 not review, see "Nothing stays without a verdict"), `optimize_images`,
-`update_estado_form`, `expirar_animales` (daily: expires listings, mails the rescuers and runs
+`update_estado_form`, `fotos_chicas` (by hand: the cards' small photo copies, see "Front end"),
+`expirar_animales` (daily: expires listings, mails the rescuers and runs
 the candidates' notice), `avisar_candidatos` and `completar_fecha_adopcion` (both only count
 without `--aplicar`), `archivar_pendientes` (run by hand, not a cron: see "The team's queue"),
 plus several `test_*` scratch commands.
@@ -676,7 +677,16 @@ designed for ~390px first: the homepage keeps the hero short so the first animal
 scrolling, and the rescuer's panel turns its tables into one card per row. `<main>` is not a
 `.container`: it has no padding or max width of its own, and wrappers like `.lista-animales`
 bring theirs. (It used to carry `container-md`, which did nothing in Bootstrap 4.3 and in 4.6
-would pad and narrow every page.) `adoption/card.html` is the animal card used by the
+would pad and narrow every page.) **The cards download small copies of the photos** (`services/fotos_chicas.py`): 400 and 800 px
+on the short side (the card is a square with `object-fit: cover`, so the short side is what fills
+it, and that is what each copy declares in `srcset`), in `gallery/gallery/chicas/`, made by
+`ImageService.optimize()` on upload (never failing it) and by `manage.py fotos_chicas --aplicar`
+for older photos. A copy is offered only if its file exists: `srcset` does not fall back to `src`
+on a 404. In the four-column list (the homepage) the 800 one is the largest, twice the card on a
+phone: with the original offered too, Chrome picked it on most phones. Wider cards keep the
+original as the last option, declared `1200w` without opening it. The animal's page keeps the
+original. No database column, so the card works before and after the copies exist.
+`adoption/card.html` is the animal card used by the
 homepage and by each rescuer's public page; `index.js` and `modern-effects.js` find things in
 it by class (`.post-preview` and its `data-*`, `.animalCarrousel`, `.show-more-text`).
 

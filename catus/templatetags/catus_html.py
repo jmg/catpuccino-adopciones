@@ -27,3 +27,21 @@ def texto_para_meta(valor):
     from catus.services.ficha import texto_para_meta as resumir
 
     return resumir(valor)
+
+
+@register.filter(name="sizes_de_tarjeta")
+def sizes_de_tarjeta(cols):
+    """El atributo sizes de las fotos de la tarjeta según las columnas de la lista
+    (services/fotos_chicas.py)."""
+    from catus.services.fotos_chicas import sizes
+
+    return sizes(cols)
+
+
+@register.filter(name="srcset_de_tarjeta")
+def srcset_de_tarjeta(imagen, cols):
+    """Las copias chicas de una foto (AnimalImage) para la tarjeta, o "" si no tiene
+    (services/fotos_chicas.py)."""
+    from catus.services.fotos_chicas import srcset
+
+    return srcset(imagen.image.name if imagen.image else "", cols)

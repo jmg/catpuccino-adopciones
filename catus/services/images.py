@@ -151,15 +151,23 @@ class ImageService():
 
     def optimize(self, image_field, max_width):
 
+        from catus.services import fotos_chicas
+
         contenido = self.bytes_optimizados(image_field, max_width)
 
         random_name = f'{uuid.uuid4()}.jpeg'
 
         file = File(ContentFile(contenido))
 
+        viejo = image_field.name
         os.remove(image_field.path)
 
         image_field.save(random_name, file, save=True)
+
+        #las copias chicas de las tarjetas (services/fotos_chicas.py), con el nombre nuevo. Si
+        #no salen, la tarjeta usa esta foto: nunca hacen fallar la carga del animal.
+        fotos_chicas.borrar(viejo)
+        fotos_chicas.generar_sin_fallar(image_field.name)
 
     def rotate(self, image):
 

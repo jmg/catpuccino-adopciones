@@ -27,8 +27,9 @@ data-meses (la edad estimada en meses, vacía si no se sabe) son los que usa el 
         {% for img in animal.animalimage_set.all %}
             <div class="carousel-item {% if forloop.first %} active {% endif %}">
               <a class="carousel-image foto-ficha" href="{{animal.get_ficha_url}}" tabindex="-1" aria-hidden="true">
-                {# la primera foto de la primera ficha es lo más grande de la primera pantalla: no se demora #}
-                <img {% if primera_ficha and forloop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %} class="post-image" src="{{ img.image.url }}" alt="{{animal.nombre}}"{% with posicion=img.get_object_position %}{% if posicion %} style="object-position: {{posicion}}"{% endif %}{% endwith %}>
+                {# la primera foto de la primera ficha es lo más grande de la primera pantalla: no se demora. #}
+                {# srcset: copias de 400 y 800 px, si las hay (services/fotos_chicas.py) #}
+                <img {% if primera_ficha and forloop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %} class="post-image" src="{{ img.image.url }}"{% with chicas=img|srcset_de_tarjeta:cols %}{% if chicas %} srcset="{{ chicas }}" sizes="{{ cols|sizes_de_tarjeta }}"{% endif %}{% endwith %} alt="{{animal.nombre}}"{% with posicion=img.get_object_position %}{% if posicion %} style="object-position: {{posicion}}"{% endif %}{% endwith %}>
               </a>
             </div>
         {% endfor %}
