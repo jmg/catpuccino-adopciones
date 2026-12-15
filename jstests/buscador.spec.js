@@ -114,7 +114,8 @@ test("si el plugin falló y al pedirlo otra vez llega, se prenden las sugerencia
     page.on("pageerror", (error) => errores.push(String(error)));
     await page.goto("/harness-buscador.html");
 
-    await expect.poll(() => page.evaluate(() => !!$.fn.autocomplete)).toBe(true);
+    // se lo vuelve a pedir a los 3 s
+    await expect.poll(() => page.evaluate(() => !!$.fn.autocomplete), {timeout: 8000}).toBe(true);
     await page.locator("#filter-zone").pressSequentially("CA");
 
     await expect(page.locator(".autocomplete-suggestion")).toHaveCount(1);

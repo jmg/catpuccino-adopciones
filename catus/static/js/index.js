@@ -718,10 +718,13 @@ $(document).ready(function() {
     prenderSugerenciasDeZona(true)
 });
 
-//Las sugerencias de "Por zona o nombre" vienen de un plugin aparte (jquery.autocomplete). Con
-//mala señal a veces no llegaba, y $(...).autocomplete tiraba "is not a function" (2 veces en
-//diciembre, en el navegador de Instagram). El buscador filtra igual sin él: si falta, se lo
-//pide una vez más y, si llega, se prenden las sugerencias.
+//Las sugerencias de "Por zona o nombre" vienen de un plugin aparte (jquery.autocomplete). A
+//veces no llegaba, y $(...).autocomplete tiraba "is not a function" (2 veces en diciembre, en
+//el navegador de Instagram; una justo durante un deploy). El buscador filtra igual sin él: si
+//falta, se lo vuelve a pedir una vez, unos segundos después, y si llega se prenden las
+//sugerencias.
+var ESPERA_PARA_PEDIR_LAS_SUGERENCIAS = 3000
+
 function prenderSugerenciasDeZona(reintentar) {
   var zonesData = textoDelAtributo($("#filter-zone")[0], "data-zones")
   if (!zonesData) {
@@ -730,12 +733,14 @@ function prenderSugerenciasDeZona(reintentar) {
   if (!$.fn.autocomplete) {
     var original = document.querySelector('script[src*="jquery.autocomplete"]')
     if (reintentar && original) {
-      var otraVez = document.createElement("script")
-      otraVez.src = original.src
-      otraVez.onload = function() {
-        prenderSugerenciasDeZona(false)
-      }
-      document.head.appendChild(otraVez)
+      setTimeout(function() {
+        var otraVez = document.createElement("script")
+        otraVez.src = original.src
+        otraVez.onload = function() {
+          prenderSugerenciasDeZona(false)
+        }
+        document.head.appendChild(otraVez)
+      }, ESPERA_PARA_PEDIR_LAS_SUGERENCIAS)
     }
     return
   }

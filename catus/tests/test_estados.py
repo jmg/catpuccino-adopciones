@@ -20,7 +20,7 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
 from catus.models import ActividadBuenAdoptante, Animal, EstadoFormulario
-from catus.services import estados
+from catus.services import estados, historial
 from catus.services.moderacion import ModeracionService
 from catus.tests.factories import make_animal, make_animal_image, make_estado_formulario, make_user
 from catus.views.animal import EditView
@@ -271,12 +271,27 @@ class RepublicarTest(EstadosTestCase):
         """Seguía en "Adoptado", y a otros rescatistas les salía que esa persona ya había
         adoptado por el sitio."""
 
+        from forms_builder.forms.models import FieldEntry, Form
+
+        from catus.tests.factories import make_field, make_form_entry
+
+        form = Form.objects.create(title="Pre adopción", slug="pre")
+        campo_mail = make_field(form, "Email")
+
+        def con_mail(animal, hash):
+            entry = make_form_entry(form)
+            FieldEntry.objects.create(entry=entry, field_id=campo_mail.id, value="ana@ejemplo.test")
+            return make_estado_formulario(animal, persona_nombre="Ana Pérez", tipo="A", hash=hash, form_entry=entry)
+
         for camino in ("edicion", "panel", "reservar"):
             animal = self.animal(nombre="Deshecho " + camino)
-            formulario = make_estado_formulario(animal, persona_nombre="Ana Pérez", tipo="A", hash="d-" + camino)
+            formulario = con_mail(animal, "d-" + camino)
+            #el recuadro "Ya adoptó por Catpuccino" de la página de otro formulario suyo
+            otro = con_mail(self.animal(nombre="Otro " + camino), "o-" + camino)
             estados.marcar_adoptado(animal, formulario=formulario)
             formulario.refresh_from_db()
             self.assertEqual(formulario.estado, "A", camino)
+            self.assertEqual(len(historial.adopciones_anteriores(otro)), 1, camino)
 
             if camino == "edicion":
                 self.editar(animal, estado="D")
@@ -287,6 +302,7 @@ class RepublicarTest(EstadosTestCase):
 
             formulario.refresh_from_db()
             self.assertEqual(formulario.estado, "P", camino)
+            self.assertEqual(historial.adopciones_anteriores(otro), [], camino)
 
     def test_no_vuelve_si_el_rescatista_ya_lo_habia_cambiado_ni_si_adopto_otro_con_el(self):
 
