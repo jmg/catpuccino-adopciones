@@ -715,22 +715,43 @@ $(document).ready(function() {
       scrollToAnimals()
     })
 
-    var zonesData = textoDelAtributo($("#filter-zone")[0], "data-zones")
-    if (!!zonesData) {
-      //minChars 1 y hasta 6: con la caja vacía se abría la lista entera de zonas, que en
-      //el celular tapaba los filtros y los animales
-      $("#filter-zone").autocomplete({
-        lookup: zonasParaSugerir(zonesData),
-        minChars: 1,
-        lookupLimit: 6,
-        //sin tildes ni mayúsculas, como el buscador: "lanus" sugiere "Lanús"
-        lookupFilter: function(suggestion, query) {
-          return normalizarTexto(suggestion.value).indexOf(normalizarTexto(query)) !== -1
-        },
-        formatResult: sugerenciaEscapada,
-        onSelect: function (suggestion) {
-          filterAnimals()
-        }
-      })
-    }
+    prenderSugerenciasDeZona(true)
 });
+
+//Las sugerencias de "Por zona o nombre" vienen de un plugin aparte (jquery.autocomplete). Con
+//mala señal a veces no llegaba, y $(...).autocomplete tiraba "is not a function" (2 veces en
+//diciembre, en el navegador de Instagram). El buscador filtra igual sin él: si falta, se lo
+//pide una vez más y, si llega, se prenden las sugerencias.
+function prenderSugerenciasDeZona(reintentar) {
+  var zonesData = textoDelAtributo($("#filter-zone")[0], "data-zones")
+  if (!zonesData) {
+    return
+  }
+  if (!$.fn.autocomplete) {
+    var original = document.querySelector('script[src*="jquery.autocomplete"]')
+    if (reintentar && original) {
+      var otraVez = document.createElement("script")
+      otraVez.src = original.src
+      otraVez.onload = function() {
+        prenderSugerenciasDeZona(false)
+      }
+      document.head.appendChild(otraVez)
+    }
+    return
+  }
+  //minChars 1 y hasta 6: con la caja vacía se abría la lista entera de zonas, que en
+  //el celular tapaba los filtros y los animales
+  $("#filter-zone").autocomplete({
+    lookup: zonasParaSugerir(zonesData),
+    minChars: 1,
+    lookupLimit: 6,
+    //sin tildes ni mayúsculas, como el buscador: "lanus" sugiere "Lanús"
+    lookupFilter: function(suggestion, query) {
+      return normalizarTexto(suggestion.value).indexOf(normalizarTexto(query)) !== -1
+    },
+    formatResult: sugerenciaEscapada,
+    onSelect: function (suggestion) {
+      filterAnimals()
+    }
+  })
+}

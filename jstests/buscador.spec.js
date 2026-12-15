@@ -82,3 +82,42 @@ test("zonas y nombres que parecen números no rompen el buscador ni el filtro", 
 
     expect(page.errores).toEqual([]);
 });
+
+// Con mala señal el plugin de las sugerencias a veces no llega: $(...).autocomplete tiraba
+// "is not a function" (ADOPCIONES-48NCS, en el navegador de Instagram). El buscador tiene que
+// filtrar igual, sin error, y si al pedirlo de nuevo llega, sugerir.
+
+test("si el plugin de sugerencias no llega, el buscador filtra igual y sin errores", async ({page}) => {
+
+    await page.route("**/jquery.autocomplete.min.js*", (ruta) => ruta.abort());
+    const errores = [];
+    page.on("pageerror", (error) => errores.push(String(error)));
+    await page.goto("/harness-buscador.html");
+
+    await page.locator("#filter-zone").pressSequentially("CA");
+
+    await expect(page.locator('.animal-card[data-id="2"]')).not.toHaveClass(/no-coincide/);
+    await expect(page.locator('.animal-card[data-id="1"]')).toHaveClass(/no-coincide/);
+    await page.waitForTimeout(300);
+    await expect(page.locator(".autocomplete-suggestion")).toHaveCount(0);
+    expect(errores).toEqual([]);
+});
+
+test("si el plugin falló y al pedirlo otra vez llega, se prenden las sugerencias", async ({page}) => {
+
+    let pedidos = 0;
+    await page.route("**/jquery.autocomplete.min.js*", (ruta) => {
+        pedidos += 1;
+        return pedidos === 1 ? ruta.abort() : ruta.continue();
+    });
+    const errores = [];
+    page.on("pageerror", (error) => errores.push(String(error)));
+    await page.goto("/harness-buscador.html");
+
+    await expect.poll(() => page.evaluate(() => !!$.fn.autocomplete)).toBe(true);
+    await page.locator("#filter-zone").pressSequentially("CA");
+
+    await expect(page.locator(".autocomplete-suggestion")).toHaveCount(1);
+    expect(pedidos).toBe(2);
+    expect(errores).toEqual([]);
+});

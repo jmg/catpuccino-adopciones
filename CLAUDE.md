@@ -689,7 +689,10 @@ only show with the age toggles off. The state lives in the URL (`?buscar=`, `?ti
 params such as `fbclid`; a link with them opens already filtered. "Mostrar más" is decided by
 `revisarMostrarMas()` only for visible cards, again from `paginar()` and from a
 `ResizeObserver`: deciding once on load, when cards 11+ are hidden and measure 0, left every
-card revealed by "Cargar más" or a search clipped with no way to open it.
+card revealed by "Cargar más" or a search clipped with no way to open it. The zone suggestions come from a
+separate plugin (`jquery.autocomplete`) that a bad connection sometimes lost ("autocomplete is
+not a function"): without it the search still filters, and `prenderSugerenciasDeZona` asks for it
+once more and turns the suggestions on if it arrives.
 
 **A tap before the scripts load is not lost** (`<script id="antes-de-cargar">` in the head of
 `base.html`). Buttons call `onclick="algo()"`, and those functions come with the scripts at the end
