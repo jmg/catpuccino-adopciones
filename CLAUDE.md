@@ -599,11 +599,19 @@ Ruffino) or sharing text (Jaccard of three-word groups ≥ 0.3, at least 8 group
 like "Cachorro" don't count). Over the 123 uploads of the 60 days before, only 2 had a
 candidate, so the extra call almost never happens. Then `_comparar()` sends up to 2 photos of
 the new one and 3 of the candidate (512 px, detail low, the same cheap review: the real pair
-took 3.8 s and ~12k tokens; detail high cost 8x more and missed the photo inside the
-screenshot). Same split as the review: the prompt asks only what is visible (`misma_foto`,
-`captura_de_pantalla`, `mismo_animal` si/no/no_se) and `decidir()` holds the policy: same photo
-or "si" → `R` with a motive naming the other listing and its link; "no_se" passes (littermates
-gave "no_se" and "no"). A match never blocks saving: `R` means no auto-approval, no forms until a
+took ~3 s and ~12k tokens; detail high cost 8x more and missed the photo inside the
+screenshot). Only photos go out, labelled NUEVA/ANTERIOR: no names, no texts. The candidate was
+picked BECAUSE name or text match, so sending them would let the model answer "same animal"
+from the words instead of the pictures. Measured on production with this prompt: the real pair
+gave same photo → `R` in 4 of 4 runs; littermates gave "no_se" and "no", look-alike black cats
+and tabbies, two unrelated "Lucía" and three pairs of unrelated dogs gave "no" → all `OK`. Same split as the review: the prompt asks only what
+is visible (`misma_foto`, `captura_de_pantalla`, `mismo_animal` si/no/no_se) and `decidir()`
+holds the policy: same photo or "si" → `R` with a motive starting `MARCA` ("Posible duplicado
+de otra cuenta: …") naming the other listing and its link; "no_se" passes. The mark is sticky:
+`revisar_y_guardar()` keeps an `R` whose motive `es_marca()` until a person approves the
+animal, so the copier can't clear it by editing until the comparison fails or answers "no"
+(another `R`, e.g. a different moderation reason, does replace it). A match never blocks
+saving: `R` means no auto-approval, no forms until a
 person approves, no Instagram, and the team's mail with the motive, which only team screens and
 mails show — the uploader is told nothing about the other account. A failed comparison (API,
 caps, unreadable answer, a failed search) is `E`, never `OK` (the copy would approve itself

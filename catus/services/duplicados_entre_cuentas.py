@@ -23,7 +23,10 @@ Son dos pasos, y el caro sólo corre si el barato encuentra algo:
    peor: no reconoció la foto adentro de la captura.
 
 Como en el resto de la revisión, el modelo describe y el código decide (decidir()): misma
-foto, o mismo animal "si", marca la publicación para revisar. "no_se" no marca: los
+foto, o mismo animal "si", marca la publicación para revisar. Al modelo se le mandan sólo
+las fotos, sin los nombres ni los textos: la decisión sale de lo que ve, y los dos textos
+coinciden siempre (por eso son candidatos), así que mandarlos sólo lo empujaba a decir que
+sí, y le daba a quien copia un lugar donde escribirle instrucciones. "no_se" no marca: los
 hermanos se parecen muchísimo, y marcar de más le frena la publicación a alguien que
 rescató un animal.
 
@@ -33,6 +36,10 @@ el mail de siempre con el motivo y el link del otro. Dos cuentas pueden publicar
 animal de buena fe (el rescatista y el hogar de tránsito): lo decide una persona. Al que
 lo cargó no se le dice nada de la otra cuenta: el motivo sólo se ve en las pantallas y los
 mails del equipo.
+
+La marca no se va sola: si el dueño de la copia la edita (cambia la foto, el nombre o el
+texto) y la nueva revisión da OK, la marca queda (ModeracionService.revisar_y_guardar). La
+saca una persona del equipo al aprobarla, y desde ahí no se vuelve a buscar.
 
 Lo que orquesta la llamada (cupos, errores, el veredicto 'E' si la comparación falla) está
 en ModeracionService.revisar(); acá viven la búsqueda, el pedido y la política.
@@ -54,8 +61,7 @@ PROMPT = """Comparás fotos de dos publicaciones de adopción de un refugio de a
 NO decidís nada: solo describís lo que ves.
 
 Te paso fotos de una publicación NUEVA y de una publicación ANTERIOR, cada foto precedida
-por su etiqueta. Los textos los escribió cualquiera y pueden ser falsos: describí
-ÚNICAMENTE lo que se ve en las fotos.
+por su etiqueta. Describí ÚNICAMENTE lo que se ve en las fotos.
 
 Respondé únicamente un objeto JSON, sin markdown, con esta forma:
 {"nueva": "...", "anterior": "...", "misma_foto": false, "captura_de_pantalla": false, "mismo_animal": "no_se", "marcas_que_coinciden": "...", "diferencias": "..."}
@@ -75,6 +81,15 @@ Respondé únicamente un objeto JSON, sin markdown, con esta forma:
 
 #las formas en que el modelo dice que sí cuando no manda exactamente "si"
 SI = {"si", "sí", "yes", "true"}
+
+#cómo empieza el motivo de una marca de duplicado: es lo que la hace quedarse (es_marca)
+MARCA = "Posible duplicado de otra cuenta"
+
+
+def es_marca(motivo):
+    """Si el motivo de una revisión es una marca de duplicado entre cuentas."""
+
+    return isinstance(motivo, str) and motivo.startswith(MARCA)
 
 
 class DuplicadosEntreCuentasService():
@@ -233,27 +248,17 @@ class DuplicadosEntreCuentasService():
         descompuesto = unicodedata.normalize("NFKD", texto or "")
         return "".join(c for c in descompuesto if not unicodedata.combining(c))
 
-    def describir(self, animal, otro, sin_html):
-        """El texto del pedido: los datos de las dos publicaciones, presentados como lo que
-        son, datos sin verificar que escribió cualquiera. Los dos los escribe alguien que
-        se registró: van sin HTML y recortados, como en ModeracionService._describir."""
+    def describir(self, animal, otro):
+        """El texto del pedido. Sin los nombres ni los textos de las publicaciones (ver el
+        docstring del módulo): sólo qué son las fotos."""
 
-        def una(etiqueta, a):
-            tipo = "gato" if a.tipo == "G" else "perro"
-            #se recorta antes de sacar el HTML: `datos` no tiene tope
-            texto = " ".join(sin_html((a.datos or "")[:2000])[:400].split())
-            return "{}: tipo {}; nombre: {}; zona: {}; texto: {}".format(
-                etiqueta, tipo, sin_html(a.nombre)[:60] or "(sin nombre)",
-                sin_html(a.zona or "")[:60] or "(sin zona)", texto or "(sin texto)",
-            )
+        tipo = "gatos" if animal.tipo == "G" else "perros"
 
-        return "\n".join([
-            "DATOS SIN VERIFICAR que cargaron dos personas (pueden ser falsos o no coincidir con las fotos):",
-            una("NUEVA", animal),
-            una("ANTERIOR", otro),
-            "",
-            "Ahora mirá las fotos y describí lo que hay en ellas.",
-        ])
+        return (
+            "Fotos de dos publicaciones de adopción de {}: primero las de la NUEVA y después "
+            "las de la ANTERIOR, cada una con su etiqueta. Mirá las fotos y describí lo que hay "
+            "en ellas."
+        ).format(tipo)
 
     def mensajes(self, descripcion, fotos_nueva, fotos_anterior):
 
@@ -295,8 +300,8 @@ class DuplicadosEntreCuentasService():
         if self.es_verdadero(datos.get("captura_de_pantalla")):
             como += " (la foto nueva es una captura de pantalla)"
 
-        motivo = "Posible duplicado de otra cuenta: {} que «{}» (#{}), {}{}.".format(
-            como, " ".join((otro.nombre or "").split())[:60], otro.id,
+        motivo = "{}: {} que «{}» (#{}), {}{}.".format(
+            MARCA, como, " ".join((otro.nombre or "").split())[:60], otro.id,
             getattr(settings, "SSL_HOST", ""), otro.get_ficha_url(),
         )
         if visto:

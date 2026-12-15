@@ -343,7 +343,7 @@ class ModeracionService():
 
         try:
             contenido = self._comparar(servicio.mensajes(
-                servicio.describir(animal, otro, self._sin_html), fotos_nueva, fotos_otro,
+                servicio.describir(animal, otro), fotos_nueva, fotos_otro,
             ))
         except Exception as error:
             #esperable y en masa, como en revisar(): warning, sin exc_info
@@ -435,6 +435,7 @@ class ModeracionService():
     def revisar_y_guardar(self, animal):
         """Revisa y deja el resultado en el animal. Devuelve el estado."""
         from catus.models import Animal
+        from catus.services.duplicados_entre_cuentas import es_marca as es_marca_de_duplicado
 
         estado, motivo = self.revisar(animal)
 
@@ -443,6 +444,19 @@ class ModeracionService():
         #la dispara el propio rescatista editando, quien quedaba marcado con 'R' se
         #sacaba la marca solo. Un veredicto solo lo reemplaza otro veredicto.
         if estado == Animal.REVISION_ERROR and animal.revision_ia_estado == Animal.REVISION_REVISAR:
+            estado = Animal.REVISION_REVISAR
+            motivo = animal.revision_ia_motivo
+
+        #Una marca de duplicado entre cuentas no la saca ni un OK: a la copia le alcanzaba
+        #con cambiar la foto, o el nombre y el texto, para que la re-revisión no encontrara
+        #el original y la edición la aprobara sola. La saca una persona al aprobarla
+        #(aprobado_por_persona), y desde ahí no se vuelve a buscar.
+        if (
+            estado != Animal.REVISION_REVISAR
+            and animal.revision_ia_estado == Animal.REVISION_REVISAR
+            and es_marca_de_duplicado(animal.revision_ia_motivo)
+            and not animal.aprobado_por_persona
+        ):
             estado = Animal.REVISION_REVISAR
             motivo = animal.revision_ia_motivo
 
