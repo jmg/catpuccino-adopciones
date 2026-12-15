@@ -22,6 +22,9 @@ Lo que hace cada uno:
   expiraba a la mañana siguiente. Si venía de expirado o adoptado, el panel vuelve a hacer
   sus preguntas ("No republicar" y "nadie de la lista" las apagaban).
 - reservar: estado R, sin fecha de adopción. No se ve en el sitio y el cron no lo expira.
+- Salir de "Adoptado" (a cualquier otro) le saca también quién lo adoptó.
+- publicar_desde_ahora: no es un estado, es aprobar. Al aprobarlo, a mano o la IA, le
+  arranca el mes.
 - expirar: a mano, sin expiro_el, que es lo que distingue al que expiró el cron: por ese
   el panel y el mail preguntan si sigue en adopción; por el que sacó una persona, no.
 
@@ -67,6 +70,12 @@ def _aplicar(animal, estado):
         animal.fecha_adopcion = None
         #ni el aviso a los demás candidatos: si fue un error, no queda nada por mandar
         animal.avisar_candidatos = None
+        #ni quién lo adoptó. Quedaba puesto, y en la próxima adopción la página del
+        #formulario veía un adoptante y no vinculaba al nuevo (views/forms.py). La adopción
+        #que todavía no salió hacia BuenAdoptante no se manda: el envío mira el estado del
+        #animal al salir (BuenAdoptanteService.enviar).
+        animal.estado_formulario = None
+        animal.adoptante = None
 
     if estado == EN_ADOPCION:
         if anterior != EN_ADOPCION:
@@ -124,6 +133,19 @@ def marcar_adoptado(animal, formulario=None, avisar=None):
 
         BuenAdoptanteService().registrar_adopcion(formulario, animal)
 
+    return animal
+
+
+def publicar_desde_ahora(animal):
+    """Lo que cambia cuando un animal pasa de no aprobado a aprobado. No guarda.
+
+    Se publica ahora, así que su mes arranca ahora: expirar_animales lo cuenta desde
+    fecha_ingreso, que hasta acá era el día de la carga. Al aprobarlo a mano no se tocaba, y uno
+    que había esperado un mes en la cola del equipo vencía a la mañana siguiente de aprobarlo.
+    La aprobación de la IA ya lo hacía (revision_pendiente.aprobar_por_ia).
+    """
+
+    animal.fecha_ingreso = timezone.now()
     return animal
 
 

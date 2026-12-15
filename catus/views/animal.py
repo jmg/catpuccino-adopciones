@@ -685,6 +685,7 @@ class AprobarView(SuperuserRequiredMixin, BaseView):
             return self.volver_a_la_cola("{} ya estaba aprobado.".format(animal.nombre))
 
         animal.aprobado = True
+        estados.publicar_desde_ahora(animal)
 
         #acá hay una persona del equipo mirando: es lo que cuenta el cron
         #automatic_approve para dar el "historial". Antes contaba cualquier animal

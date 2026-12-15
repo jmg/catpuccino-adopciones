@@ -718,3 +718,71 @@ class PoliticaDePrivacidadTest(TestCase):
             self.assertNotIn("BuenAdoptante (", self.client.get("/privacidad/").content.decode())
         with override_settings(**ACTIVO):
             self.assertIn("BuenAdoptante (", self.client.get("/privacidad/").content.decode())
+
+
+@override_settings(**ACTIVO)
+class AdopcionDeshechaTest(TestCase):
+    """Una adopción marcada por error y deshecha antes de que salga no le llega a BuenAdoptante.
+
+    El cron manda las adopciones cada 15 minutos. Si el rescatista marcaba "Adoptado" con la
+    persona equivocada y enseguida lo volvía a poner en adopción, la adopción anotada salía igual
+    y el animal se quedaba con esa persona como adoptante (auditoría del 2026-12-14).
+    """
+
+    def setUp(self):
+        self.rescatista = make_user(email="rescatista@catpuccino.test")
+        self.gato = make_animal(nombre="Michi", tipo="G", cargado_por=self.rescatista)
+        form = Form.objects.create(title="Pre adopción", slug="pre")
+        entry = make_form_entry(form)
+        for etiqueta, valor in (("Nombre y Apellido", "Ana Gómez"), ("Email", "ana@ejemplo.test")):
+            FieldEntry.objects.create(entry=entry, field_id=make_field(form, etiqueta).id, value=valor)
+        self.ana = make_estado_formulario(animal=self.gato, hash="ana", tipo="A", persona_nombre="Ana Gómez", form_entry=entry)
+        self.client.force_login(self.rescatista)
+
+    def marcar_adoptado(self):
+        self.client.post("/animal/marcaradoptado/", {"animal_id": self.gato.id, "estado_formulario_id": self.ana.id})
+
+    def volver_a_adopcion(self):
+        self.client.post("/animal/marcarenadopcion/", {"animal_id": self.gato.id})
+
+    def correr_el_cron(self):
+        with mock.patch("catus.services.buenadoptante.requests.post", return_value=respuesta_api()) as post, \
+                mock.patch("catus.management.commands.enviar_buenadoptante.send_html_email"):
+            call_command("enviar_buenadoptante", stdout=StringIO())
+        return post
+
+    def test_deshecha_antes_de_salir_no_se_manda_y_el_animal_queda_sin_adoptante(self):
+
+        self.marcar_adoptado()
+        self.volver_a_adopcion()
+
+        post = self.correr_el_cron()
+
+        self.assertFalse(post.called, "le mandó a BuenAdoptante una adopción que se deshizo")
+        self.assertFalse(ActividadBuenAdoptante.objects.filter(tipo="adoption").exists())
+        self.gato.refresh_from_db()
+        self.assertEqual(self.gato.estado, "D")
+        self.assertIsNone(self.gato.estado_formulario_id)
+        self.assertIsNone(self.gato.adoptante)
+
+    def test_si_se_vuelve_a_marcar_con_la_misma_persona_sale(self):
+        """Por eso se borra y no queda rechazada: registrar_adopcion es un get_or_create."""
+
+        self.marcar_adoptado()
+        self.volver_a_adopcion()
+        self.correr_el_cron()
+        self.marcar_adoptado()
+
+        post = self.correr_el_cron()
+
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(ActividadBuenAdoptante.objects.get(tipo="adoption").estado, "OK")
+
+    def test_la_que_sigue_adoptada_sale_como_siempre(self):
+
+        self.marcar_adoptado()
+
+        post = self.correr_el_cron()
+
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(ActividadBuenAdoptante.objects.get(tipo="adoption").estado, "OK")

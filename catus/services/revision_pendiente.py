@@ -26,7 +26,6 @@ cola (Animal.espera_a_una_persona). Y lo que el equipo marcó "No publicar" no s
 import logging
 
 from django.db.models import F
-from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +85,7 @@ def aprobar_por_ia(animal, avisar_al_rescatista=False):
     pantalla, que le dijo "estamos revisando la publicación"; le llega el mismo mail que cuando
     lo aprueba el equipo.
     """
+    from catus.services import estados
     from catus.services.instagram_auto import InstagramAutoService
     from catus.services.mail import MailService
 
@@ -94,7 +94,7 @@ def aprobar_por_ia(animal, avisar_al_rescatista=False):
         return False
 
     animal.aprobado = True
-    animal.fecha_ingreso = timezone.now()
+    estados.publicar_desde_ahora(animal)
     animal.save(update_fields=["aprobado", "fecha_ingreso"])
 
     InstagramAutoService().agendar(animal)

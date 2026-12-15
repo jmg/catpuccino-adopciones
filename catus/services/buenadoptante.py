@@ -412,6 +412,20 @@ class BuenAdoptanteService:
         quien lo llamó (el envío del formulario, o el cron, que en vez de frenarlo avisa).
         """
 
+        #una adopción marcada por error y deshecha antes de que el cron la mandara: ese animal
+        #ya no está adoptado y a BuenAdoptante no le llega una adopción que no pasó. Se borra
+        #y no se marca rechazada: registrar_adopcion es un get_or_create, y si después se
+        #vuelve a marcar con este mismo formulario tiene que salir. La que ya salió no se
+        #puede retirar desde acá.
+        if actividad.tipo == "adoption" and actividad.animal is not None and actividad.animal.estado != "A":
+            logger.info("La adopción %s no se manda a BuenAdoptante: el animal %s ya no está adoptado",
+                        actividad.id, actividad.animal_id)
+            try:
+                actividad.delete()
+            except Exception as e:
+                logger.warning("No se pudo borrar la adopción deshecha %s: %s", actividad.id, type(e).__name__)
+            return False
+
         actividad.intentos += 1
         actividad.ultimo_intento = timezone.now()
 

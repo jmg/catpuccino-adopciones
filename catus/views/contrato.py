@@ -241,11 +241,17 @@ class EditView(TemplateView):
 
                 if self.is_persona:
 
+                    #el contrato lleva la fecha en que se firma. contrato_fecha se ponía al
+                    #crearlo, que es cuando el rescatista lo abre por primera vez, a veces
+                    #semanas antes. El día de Argentina: con la hora UTC, después de las 21
+                    #salía el día siguiente.
+                    contrato.contrato_fecha = timezone.localdate()
                     post_context["contrato_url"], pdf_file, pdf_name = generate_contrato_pdf(contrato)
 
                     #Dos POST que llegan juntos pasan los dos el chequeo de arriba: lo acepta
                     #el que gana este UPDATE, y solo ese manda los mails y marca el animal.
-                    if not Contrato.objects.filter(id=contrato.id, contrato_aceptado=False).update(contrato_aceptado=True):
+                    if not Contrato.objects.filter(id=contrato.id, contrato_aceptado=False).update(
+                            contrato_aceptado=True, contrato_fecha=contrato.contrato_fecha):
                         return JsonResponse(post_context)
                     contrato.contrato_aceptado = True
 

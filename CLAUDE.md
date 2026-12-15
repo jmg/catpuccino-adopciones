@@ -287,7 +287,9 @@ names come from the page's JSON) skips it. In a `TestCase` the sync only runs in
 hardcoded x/y coordinates per page, and write the result to
 `catus/static/contrato/<hash>/`. That directory is gitignored, and the blank source PDFs are
 not in the repo. `contrato_test/contrato.py` renders a contract from fake objects for
-iterating on coordinates without a database.
+iterating on coordinates without a database. The date on the signed PDF is the day the adopter
+accepts it (`contrato_fecha`, Argentina's day, written in the same `UPDATE` that accepts it):
+`Contrato.save` sets it when the contract is created, which is when the rescuer first opens it.
 
 **Instagram publishing** (`services/facebook.py`, all classmethods). `ImageService` composes
 the branded post image (logo, name, age/sex overlay); `FacebookApiService` uploads it as a
@@ -421,7 +423,11 @@ that there is a date. The rules: adopting sets `fecha_adopcion` (not overwritten
 `A`); with the adopter's form it links it, marks it `A` and queues the BuenAdoptante adoption
 (the "adoptado" Instagram comment is the `update_status_in_ig` cron's, from the state alone).
 Any return to `D` from `E`, `R` or `A` restarts the month (`fecha_ingreso`), and from `E` or `A`
-also clears `pregunta_adopcion_hasta`. Leaving `A` clears `fecha_adopcion`. Only republishing
+also clears `pregunta_adopcion_hasta`. Leaving `A` clears `fecha_adopcion` and who adopted it
+(`estado_formulario`, `adoptante`): left in place, the next adoption from the form page saw an
+adopter and did not link the new one. An adoption still queued for BuenAdoptante is not sent if
+the animal is no longer `A` when it goes out (`BuenAdoptanteService.enviar` deletes it, so marking
+the same form again queues it anew); one already sent cannot be recalled. Only republishing
 and expiring by hand clear `expiro_el`; adopted and reserved keep it as the record that the
 cron had expired them. `Animal.set_estado` is older and only sets the adoption date; the form
 page (`views/forms.py`) still uses it. `completar_fecha_adopcion` counts the adopted animals
@@ -430,7 +436,10 @@ without a date by age of `updated_at`, and with `--aplicar --desde` copies `upda
 
 **Listings expire after a month** (`management/commands/expirar_animales.py`, a daily cron).
 An approved animal in `D` whose `fecha_ingreso` is over 30 days old goes to `E` and gets
-`expiro_el`; reserved ones are left alone. It uses one `UPDATE` plus a single dropdown sync
+`expiro_el`; reserved ones are left alone. Approving a listing starts its month, whoever
+approves it (`estados.publicar_desde_ahora`: the queue's button, the admin action and tick, and
+the AI): `fecha_ingreso` was the upload day, and one that waited a month for the team expired
+the morning after. It uses one `UPDATE` plus a single dropdown sync
 rather than `save()` per animal. The rescuer's panel then asks "¿Siguen en adopción?"
 (`ProfileView.expirados_por_republicar`) for animals with `expiro_el` — not for ones a person
 expired by hand — and republishing (`MarcarEnAdopcion`) is one click per animal on purpose,

@@ -103,3 +103,51 @@ class ContratoUnaSolaVezTest(TestCase):
 
         self.assertEqual(json.loads(response.content)["status"], "success")
         self.assertFalse(mails.called, "los dos pedidos simultáneos mandaron los mails")
+
+
+class FechaDelContratoTest(TestCase):
+    """El contrato lleva la fecha en que el adoptante lo firma. contrato_fecha se ponía al
+    crear el contrato, cuando el rescatista lo abre por primera vez, y esa era la fecha del PDF
+    firmado aunque se firmara semanas después (auditoría del 2026-12-14)."""
+
+    setUp = ContratoUnaSolaVezTest.setUp
+    aceptar = ContratoUnaSolaVezTest.aceptar
+
+    def aceptar_el(self, cuando):
+        """Acepta con el reloj en `cuando` y devuelve la fecha con la que se armó el PDF."""
+
+        from unittest import mock
+
+        fechas = []
+
+        def pdf(contrato):
+            fechas.append(contrato.contrato_fecha)
+            return ("/contrato/descarga/firmada/", b"%PDF-1.4", "contrato.pdf")
+
+        with mock.patch("django.utils.timezone.now", return_value=cuando):
+            self.aceptar(generar=pdf)
+        return fechas[-1]
+
+    def test_la_fecha_es_la_de_la_firma_y_no_la_de_cuando_se_abrio(self):
+
+        from datetime import date, datetime, timezone as tz
+
+        Contrato.objects.filter(id=self.contrato.id).update(contrato_fecha=date(2026, 11, 1))
+
+        #el 15/12 a las 23:30 en Argentina ya es 16/12 en UTC: va el día de acá
+        en_el_pdf = self.aceptar_el(datetime(2026, 12, 16, 2, 30, tzinfo=tz.utc))
+
+        self.contrato.refresh_from_db()
+        self.assertEqual(en_el_pdf, date(2026, 12, 15))
+        self.assertEqual(self.contrato.contrato_fecha, date(2026, 12, 15))
+
+    def test_volver_a_bajarlo_otro_dia_no_le_cambia_la_fecha(self):
+
+        from datetime import date, datetime, timezone as tz
+
+        self.aceptar_el(datetime(2026, 12, 15, 15, 0, tzinfo=tz.utc))
+        otra_vez = self.aceptar_el(datetime(2026, 12, 20, 15, 0, tzinfo=tz.utc))
+
+        self.contrato.refresh_from_db()
+        self.assertEqual(otra_vez, date(2026, 12, 15))
+        self.assertEqual(self.contrato.contrato_fecha, date(2026, 12, 15))

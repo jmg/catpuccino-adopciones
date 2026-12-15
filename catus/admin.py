@@ -12,6 +12,7 @@ from django.contrib.auth.models import Group, User
 from django.contrib.sites.models import Site
 
 from django.utils.safestring import mark_safe
+from catus.services import estados
 from catus.services.instagram_auto import InstagramAutoService
 from catus.services.mail import MailService
 
@@ -148,6 +149,10 @@ class AnimalAdmin(admin.ModelAdmin):
         #le seguiría contando como historial al rescatista sin estar aprobado.
         if "aprobado" in cambiados:
             obj.aprobado_por_persona = obj.aprobado
+            #aprobarlo es publicarlo ahora, salvo que en el formulario del animal también
+            #haya puesto la fecha a mano
+            if obj.aprobado and "fecha_ingreso" not in cambiados:
+                estados.publicar_desde_ahora(obj)
 
         super().save_model(request, obj, form, change)
 
@@ -183,6 +188,7 @@ class AnimalAdmin(admin.ModelAdmin):
                 continue
 
             animal.aprobado = True
+            estados.publicar_desde_ahora(animal)
 
             #acá aprueba una persona del equipo, y eso es lo que cuenta el cron
             #automatic_approve para dar el "historial": contar cualquier animal aprobado

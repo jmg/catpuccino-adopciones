@@ -246,6 +246,39 @@ class RepublicarTest(EstadosTestCase):
             #"nadie de la lista lo adoptó" era sobre esa adopción
             self.assertIsNone(animal.pregunta_adopcion_hasta, camino)
 
+    def test_un_adoptado_que_vuelve_a_adopcion_se_queda_sin_adoptante(self):
+        """Quedaba vinculado a quien lo había adoptado, y en la próxima adopción la página
+        del formulario veía ese adoptante y no vinculaba al nuevo."""
+
+        for camino in ("edicion", "panel", "reservar"):
+            animal = self.animal(nombre="Devuelto " + camino, estado="A", fecha_adopcion=hace(10))
+            formulario = make_estado_formulario(animal, persona_nombre="Ana Pérez", tipo="A", hash="h-" + camino)
+            Animal.objects.filter(id=animal.id).update(estado_formulario=formulario, adoptante="Ana Pérez")
+            animal.refresh_from_db()
+
+            if camino == "edicion":
+                animal = self.editar(animal, estado="D")
+            elif camino == "panel":
+                animal = self.boton("/animal/marcarenadopcion/", animal)
+            else:
+                estados.reservar(animal)
+                animal.refresh_from_db()
+
+            self.assertIsNone(animal.estado_formulario_id, camino)
+            self.assertIsNone(animal.adoptante, camino)
+
+    def test_editar_otra_cosa_de_un_adoptado_no_le_saca_el_adoptante(self):
+
+        animal = self.animal(estado="A", fecha_adopcion=hace(10))
+        formulario = make_estado_formulario(animal, persona_nombre="Ana Pérez", tipo="A", hash="h-ana")
+        Animal.objects.filter(id=animal.id).update(estado_formulario=formulario, adoptante="Ana Pérez")
+        animal.refresh_from_db()
+
+        animal = self.editar(animal, edad="3 años")
+
+        self.assertEqual(animal.estado_formulario_id, formulario.id)
+        self.assertEqual(animal.adoptante, "Ana Pérez")
+
     def test_editar_uno_en_adopcion_no_le_cambia_la_fecha_de_publicacion(self):
 
         animal = self.animal(fecha_ingreso=hace(10))
