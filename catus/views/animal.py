@@ -453,6 +453,7 @@ class EditView(LoginRequiredMixin, BaseView):
                         self.volver_a_la_cola(animal)
 
                     animal.save()
+                    estados.despues_de_guardar(animal)
 
                     image_form_set.instance = animal
 

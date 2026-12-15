@@ -425,7 +425,10 @@ that there is a date. The rules: adopting sets `fecha_adopcion` (not overwritten
 Any return to `D` from `E`, `R` or `A` restarts the month (`fecha_ingreso`), and from `E` or `A`
 also clears `pregunta_adopcion_hasta`. Leaving `A` clears `fecha_adopcion` and who adopted it
 (`estado_formulario`, `adoptante`): left in place, the next adoption from the form page saw an
-adopter and did not link the new one. An adoption still queued for BuenAdoptante is not sent if
+adopter and did not link the new one; that person's form goes back from `A` to `P` ("En contacto")
+after the save (`estados.despues_de_guardar`, which `EditView` calls after its own save), unless the
+rescuer had changed it or the same form adopted another animal that is still `A`. An adoption
+still queued for BuenAdoptante is not sent if
 the animal is no longer `A` when it goes out (`BuenAdoptanteService.enviar` deletes it, so marking
 the same form again queues it anew); one already sent cannot be recalled. Only republishing
 and expiring by hand clear `expiro_el`; adopted and reserved keep it as the record that the

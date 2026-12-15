@@ -22,7 +22,8 @@ Lo que hace cada uno:
   expiraba a la mañana siguiente. Si venía de expirado o adoptado, el panel vuelve a hacer
   sus preguntas ("No republicar" y "nadie de la lista" las apagaban).
 - reservar: estado R, sin fecha de adopción. No se ve en el sitio y el cron no lo expira.
-- Salir de "Adoptado" (a cualquier otro) le saca también quién lo adoptó.
+- Salir de "Adoptado" (a cualquier otro) le saca también quién lo adoptó, y el formulario
+  de esa persona vuelve a "En contacto" (despues_de_guardar).
 - publicar_desde_ahora: no es un estado, es aprobar. Al aprobarlo, a mano o la IA, le
   arranca el mes.
 - expirar: a mano, sin expiro_el, que es lo que distingue al que expiró el cron: por ese
@@ -74,7 +75,13 @@ def _aplicar(animal, estado):
         #adopción la página del formulario veía un adoptante y no vinculaba al nuevo
         #(views/forms.py). La adopción que todavía no salió hacia BuenAdoptante no se manda:
         #el envío mira el estado del animal al salir (BuenAdoptanteService.enviar).
+        #El formulario de esa persona vuelve a "En contacto" (pedido del equipo, 2026-12-15):
+        #seguía diciendo "Adoptado" y a otros rescatistas les salía "Ya adoptó por Catpuccino"
+        #(services/historial.py). Eso toca otra fila, así que se hace después de guardar el
+        #animal (despues_de_guardar), no acá.
         if anterior == ADOPTADO:
+            if animal.estado_formulario_id:
+                animal._adopcion_deshecha = animal.estado_formulario_id
             animal.estado_formulario = None
             animal.adoptante = None
 
@@ -104,8 +111,30 @@ def cambiar_estado(animal, estado, guardar=True, avisar=None):
 
     if guardar:
         animal.save()
+        despues_de_guardar(animal)
 
     return animal
+
+
+def despues_de_guardar(animal):
+    """Lo que un cambio de estado toca fuera del animal, una vez guardado. Lo llama
+    cambiar_estado, y quien usa cambiar_estado(..., guardar=False) lo llama después de su save().
+
+    Si dejó de estar adoptado, el formulario de quien figuraba como adoptante vuelve de
+    "Adoptado" a "En contacto": la persona estuvo en contacto, y si fue un error ya no figura
+    como adoptante en ningún lado. No se toca si el rescatista ya lo había cambiado, ni si con
+    ese mismo formulario adoptó otro animal que sigue adoptado.
+    """
+    from catus.models import Animal
+
+    formulario_id = getattr(animal, "_adopcion_deshecha", None)
+    if formulario_id is None:
+        return
+    del animal._adopcion_deshecha
+
+    if Animal.objects.filter(estado=ADOPTADO, estado_formulario_id=formulario_id).exists():
+        return
+    EstadoFormulario.objects.filter(id=formulario_id, estado="A").update(estado="P", updated_at=timezone.now())
 
 
 def marcar_adoptado(animal, formulario=None, avisar=None):

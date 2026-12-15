@@ -19,7 +19,7 @@ from django.core.management import call_command
 from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
-from catus.models import ActividadBuenAdoptante, Animal
+from catus.models import ActividadBuenAdoptante, Animal, EstadoFormulario
 from catus.services import estados
 from catus.services.moderacion import ModeracionService
 from catus.tests.factories import make_animal, make_animal_image, make_estado_formulario, make_user
@@ -266,6 +266,50 @@ class RepublicarTest(EstadosTestCase):
 
             self.assertIsNone(animal.estado_formulario_id, camino)
             self.assertIsNone(animal.adoptante, camino)
+
+    def test_el_formulario_de_quien_lo_habia_adoptado_vuelve_a_en_contacto(self):
+        """Seguía en "Adoptado", y a otros rescatistas les salía que esa persona ya había
+        adoptado por el sitio."""
+
+        for camino in ("edicion", "panel", "reservar"):
+            animal = self.animal(nombre="Deshecho " + camino)
+            formulario = make_estado_formulario(animal, persona_nombre="Ana Pérez", tipo="A", hash="d-" + camino)
+            estados.marcar_adoptado(animal, formulario=formulario)
+            formulario.refresh_from_db()
+            self.assertEqual(formulario.estado, "A", camino)
+
+            if camino == "edicion":
+                self.editar(animal, estado="D")
+            elif camino == "panel":
+                self.boton("/animal/marcarenadopcion/", animal)
+            else:
+                estados.reservar(animal)
+
+            formulario.refresh_from_db()
+            self.assertEqual(formulario.estado, "P", camino)
+
+    def test_no_vuelve_si_el_rescatista_ya_lo_habia_cambiado_ni_si_adopto_otro_con_el(self):
+
+        animal = self.animal(nombre="Uno")
+        otro = self.animal(nombre="Otro")
+        formulario = make_estado_formulario(animal, persona_nombre="Ana Pérez", tipo="A", hash="d-dos")
+        estados.marcar_adoptado(animal, formulario=formulario)
+        estados.marcar_adoptado(otro, formulario=formulario)
+
+        estados.republicar(animal)
+
+        formulario.refresh_from_db()
+        self.assertEqual(formulario.estado, "A", "con ese formulario adoptó a Otro, que sigue adoptado")
+
+        descartado = make_estado_formulario(otro, persona_nombre="Beto Ruiz", tipo="A", hash="d-desc")
+        tercero = self.animal(nombre="Tercero")
+        estados.marcar_adoptado(tercero, formulario=descartado)
+        EstadoFormulario.objects.filter(id=descartado.id).update(estado="D")
+
+        estados.republicar(tercero)
+
+        descartado.refresh_from_db()
+        self.assertEqual(descartado.estado, "D")
 
     def test_reservar_uno_en_adopcion_no_le_borra_lo_que_dice_el_adoptante(self):
         """Solo al dejar de estar adoptado: entre "En adopción" y "Reservado" no se toca."""
