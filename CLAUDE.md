@@ -686,6 +686,9 @@ on a 404. In the four-column list (the homepage) the 800 one is the largest, twi
 phone: with the original offered too, Chrome picked it on most phones. Wider cards keep the
 original as the last option, declared `1200w` without opening it. The animal's page keeps the
 original. No database column, so the card works before and after the copies exist.
+`adoption/list.html` (`/adopciones/`) includes the card without `cols`, and a missing variable
+used as a *filter argument* raises instead of rendering empty: the card reads it through
+`{% with columnas=cols|default:None %}` (that page gave a 500 from 2026-12-15 to 12-16).
 `adoption/card.html` is the animal card used by the
 homepage and by each rescuer's public page; `index.js` and `modern-effects.js` find things in
 it by class (`.post-preview` and its `data-*`, `.animalCarrousel`, `.show-more-text`).
