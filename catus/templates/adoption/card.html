@@ -28,8 +28,9 @@ data-meses (la edad estimada en meses, vacía si no se sabe) son los que usa el 
             <div class="carousel-item {% if forloop.first %} active {% endif %}">
               <a class="carousel-image foto-ficha" href="{{animal.get_ficha_url}}" tabindex="-1" aria-hidden="true">
                 {# la primera foto de la primera ficha es lo más grande de la primera pantalla: no se demora. #}
-                {# srcset: copias de 400 y 800 px, si las hay (services/fotos_chicas.py) #}
-                <img {% if primera_ficha and forloop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %} class="post-image" src="{{ img.image.url }}"{% with chicas=img|srcset_de_tarjeta:cols %}{% if chicas %} srcset="{{ chicas }}" sizes="{{ cols|sizes_de_tarjeta }}"{% endif %}{% endwith %} alt="{{animal.nombre}}"{% with posicion=img.get_object_position %}{% if posicion %} style="object-position: {{posicion}}"{% endif %}{% endwith %}>
+                {# srcset: copias de 400 y 800 px, si las hay (services/fotos_chicas.py). adoption/list.html no pasa cols, y una #}
+                {# variable que falta en el argumento de un filtro corta la página (500 en /adopciones/): va por el with, que la deja en None. #}
+                <img {% if primera_ficha and forloop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %} class="post-image" src="{{ img.image.url }}"{% with columnas=cols|default:None %}{% with chicas=img|srcset_de_tarjeta:columnas %}{% if chicas %} srcset="{{ chicas }}" sizes="{{ columnas|sizes_de_tarjeta }}"{% endif %}{% endwith %}{% endwith %} alt="{{animal.nombre}}"{% with posicion=img.get_object_position %}{% if posicion %} style="object-position: {{posicion}}"{% endif %}{% endwith %}>
               </a>
             </div>
         {% endfor %}

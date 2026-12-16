@@ -156,6 +156,25 @@ class TarjetaTest(FotosChicasTestCase):
         self.assertIn('src="/{}" alt="SinCopias"'.format(foto_sin.image.name), html)
         self.assertEqual(html.count("srcset="), 1)
 
+    def test_la_lista_de_todos_los_animales_anda_sin_columnas(self):
+        """/adopciones/ (adoption/list.html) no pasa `cols`, y la tarjeta lo usaba como argumento
+        de un filtro: ahí una variable que no está no queda vacía, corta la página. Dio error 500
+        desde la #1159 (15/12) hasta el arreglo del 16/12, y la linkean el mail de acuse del
+        formulario y el de «ya tiene familia». Sin columnas, la tarjeta es ancha y la original
+        sigue siendo la última opción."""
+
+        animal = make_animal(nombre="EnLaLista", cargado_por=make_user())
+        foto = make_animal_image(animal=animal, size=(1200, 1600))
+        fotos_chicas.generar(foto.image.name)
+
+        respuesta = self.client.get("/adopciones/")
+
+        self.assertEqual(respuesta.status_code, 200)
+        html = respuesta.content.decode()
+        self.assertIn('srcset="/{} 400w, /{} 800w, /{} 1200w"'.format(
+            fotos_chicas.ruta(foto.image.name, 400), fotos_chicas.ruta(foto.image.name, 800), foto.image.name), html)
+        self.assertIn('sizes="{}"'.format(fotos_chicas.SIZES_SIN_COLUMNAS), html)
+
 
 class ComandoTest(FotosChicasTestCase):
 
